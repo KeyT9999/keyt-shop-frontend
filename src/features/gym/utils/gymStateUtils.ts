@@ -12,8 +12,10 @@ import type {
   GymExerciseUserLog,
   GymFemaleBodyProfile,
   GymGenderMode,
+  GymOneRmPoint,
   GymServerProfilePayload,
   GymSplitDayConfig,
+  GymUserPreferences,
   GymWorkoutHistoryEntry,
   GymWorkoutSetDraft,
 } from '../types/gym';
@@ -52,6 +54,20 @@ export function createDefaultFemaleBodyProfile(): GymFemaleBodyProfile {
     waterIntakeMlToday: 0,
     waterDateKey: '',
     personalNotes: '',
+    updatedAtMs: 0,
+  };
+}
+
+export function createDefaultGymPreferences(): GymUserPreferences {
+  return {
+    effortScale: 'rir',
+    progressionMode: 'double',
+    scheduleMode: 'rotation',
+    barWeightKg: 20,
+    availablePlatesKg: [20, 10, 5, 2.5, 1.25],
+    restFlashEnabled: true,
+    autoWakeLock: false,
+    warmupRampEnabled: true,
     updatedAtMs: 0,
   };
 }
@@ -98,8 +114,33 @@ export function createInitialGymState(todayKey = getTodayLocalDateKey()): GymCli
     cycleTracking: createDefaultCycleTracking(),
     exerciseRestrictions: [],
     aiChatHistory: [],
+    gymPreferences: createDefaultGymPreferences(),
+    deletedWorkoutIds: [],
+    syncRevision: 0,
     clientUpdatedAt: 0,
   };
+}
+
+export function recomputeStreakFromHistory(
+  history: GymWorkoutHistoryEntry[] = []
+): { workoutStreak: number; lastCompletedSessionDate: string } {
+  const completedDates = Array.from(
+    new Set(
+      history
+        .filter((item) => item && item.status !== 'partial' && item.dateKey)
+        .map((item) => item.dateKey)
+    )
+  ).sort();
+  if (completedDates.length === 0) {
+    return { workoutStreak: 0, lastCompletedSessionDate: '' };
+  }
+  let streak = 0;
+  let prevDate = '';
+  for (const dateKey of completedDates) {
+    streak = computeSmartWorkoutStreak(streak, prevDate, dateKey);
+    prevDate = dateKey;
+  }
+  return { workoutStreak: streak, lastCompletedSessionDate: prevDate };
 }
 
 export function resolveExercisesForDay(day: GymSplitDayConfig): GymExerciseDefinition[] {
@@ -247,6 +288,11 @@ export function normalizeDailySessionRollover(
   const safeFemaleDays = Array.isArray(state.femaleCustomDays) ? state.femaleCustomDays : [];
   const safeWorkoutHistory = Array.isArray(state.workoutHistory) ? state.workoutHistory : [];
   const safeBodyMetrics = Array.isArray(state.bodyMetricsHistory) ? state.bodyMetricsHistory : [];
+  const safePreferences: GymUserPreferences = {
+    ...createDefaultGymPreferences(),
+    ...(state.gymPreferences || {}),
+  };
+  const safeDeletedIds = Array.isArray(state.deletedWorkoutIds) ? state.deletedWorkoutIds : [];
 
   if (!state.sessionDateKey || state.sessionDateKey === todayKey) {
     return {
@@ -266,6 +312,9 @@ export function normalizeDailySessionRollover(
       cycleTracking: safeCycleTracking,
       exerciseRestrictions: safeRestrictions,
       aiChatHistory: safeChatHistory,
+      gymPreferences: safePreferences,
+      deletedWorkoutIds: safeDeletedIds,
+      syncRevision: state.syncRevision ?? 0,
       clientUpdatedAt: nextClientTs,
     };
   }
@@ -309,6 +358,9 @@ export function normalizeDailySessionRollover(
     cycleTracking: safeCycleTracking,
     exerciseRestrictions: safeRestrictions,
     aiChatHistory: safeChatHistory,
+    gymPreferences: safePreferences,
+    deletedWorkoutIds: safeDeletedIds,
+    syncRevision: state.syncRevision ?? 0,
     clientUpdatedAt: nextClientTs,
   };
 }
@@ -363,25 +415,46 @@ export function serializeGymStateForServer(
     cycleTracking: state.cycleTracking,
     exerciseRestrictions: state.exerciseRestrictions,
     aiChatHistory: state.aiChatHistory,
+    gymPreferences: state.gymPreferences ?? createDefaultGymPreferences(),
+    deletedWorkoutIds: state.deletedWorkoutIds ?? [],
+    expectedRevision: state.syncRevision && state.syncRevision > 0 ? state.syncRevision : undefined,
     clientUpdatedAt: state.clientUpdatedAt || Date.now(),
   };
 }
 
+function mergeOneRmHistories(a: GymOneRmPoint[] = [], b: GymOneRmPoint[] = []): GymOneRmPoint[] {
+  const byDate = new Map<string, GymOneRmPoint>();
+  for (const pt of [...a, ...b]) {
+    if (!pt?.dateKey || !pt.est1RM) continue;
+    const prev = byDate.get(pt.dateKey);
+    if (!prev || pt.est1RM >= prev.est1RM) {
+      byDate.set(pt.dateKey, pt);
+    }
+  }
+  return Array.from(byDate.values())
+    .sort((x, y) => x.dateKey.localeCompare(y.dateKey))
+    .slice(-20);
+}
+
 function mergeWorkoutHistoryLists(
   a: GymWorkoutHistoryEntry[] = [],
-  b: GymWorkoutHistoryEntry[] = []
+  b: GymWorkoutHistoryEntry[] = [],
+  deletedIds: string[] = []
 ): GymWorkoutHistoryEntry[] {
+  const deletedSet = new Set(deletedIds);
   const map = new Map<string, GymWorkoutHistoryEntry>();
   for (const item of [...a, ...b]) {
-    if (!item?.id) continue;
+    if (!item?.id || deletedSet.has(item.id)) continue;
     const prev = map.get(item.id);
-    if (!prev || (item.createdAtMs || 0) >= (prev.createdAtMs || 0)) {
+    const itemStamp = item.updatedAtMs || item.createdAtMs || 0;
+    const prevStamp = prev ? (prev.updatedAtMs || prev.createdAtMs || 0) : -1;
+    if (!prev || itemStamp >= prevStamp) {
       map.set(item.id, item);
     }
   }
   return Array.from(map.values())
     .sort((x, y) => (y.createdAtMs || 0) - (x.createdAtMs || 0))
-    .slice(0, 60);
+    .slice(0, 90);
 }
 
 function mergeBodyMetricLists(
@@ -432,6 +505,8 @@ export function mergeGymClientAndServerState(
       computeEstimated1RM(bestPr, 10)
     );
 
+    const mergedOneRm = mergeOneRmHistories(localLog?.oneRmHistory, item.oneRmHistory);
+
     if (!localLog || (item.updatedAtMs || 0) > (localLog.updatedAtMs || 0)) {
       mergedLogs[item.exerciseId] = {
         exerciseId: item.exerciseId,
@@ -445,6 +520,12 @@ export function mergeGymClientAndServerState(
         setsCompletedToday: item.setsCompletedToday || [],
         setsCompletedDateKey: item.setsCompletedDateKey || '',
         setsDetail: item.setsDetail || localLog?.setsDetail,
+        lastSessionSets:
+          item.lastSessionSets && item.lastSessionSets.length > 0
+            ? item.lastSessionSets
+            : localLog?.lastSessionSets,
+        stalledSessionsCount: item.stalledSessionsCount ?? localLog?.stalledSessionsCount ?? 0,
+        oneRmHistory: mergedOneRm,
         updatedAtMs: item.updatedAtMs ?? 0,
       };
     } else if (localLog) {
@@ -453,18 +534,47 @@ export function mergeGymClientAndServerState(
         personalRecordKg: bestPr,
         usesWorkoutSets,
         estimated1RM: best1RM,
+        oneRmHistory: mergedOneRm,
       };
     }
   }
 
+  const mergedDeletedIds = Array.from(
+    new Set([...(local.deletedWorkoutIds || []), ...(remote.deletedWorkoutIds || [])])
+  ).slice(-90);
   const mergedHistory = mergeWorkoutHistoryLists(
     local.workoutHistory || [],
-    remote.workoutHistory || []
+    remote.workoutHistory || [],
+    mergedDeletedIds
   );
   const mergedMetrics = mergeBodyMetricLists(
     local.bodyMetricsHistory || [],
     remote.bodyMetricsHistory || []
   );
+
+  // Per-subdocument field-level timestamp merge (prevents device A profile edit overwriting device B cycle/prefs edit)
+  const localProfileTs = local.userProfile?.updatedAtMs || 0;
+  const remoteProfileTs = remote.userProfile?.updatedAtMs || 0;
+  const mergedUserProfile: GymFemaleBodyProfile =
+    remote.userProfile && remoteProfileTs > localProfileTs
+      ? { ...createDefaultFemaleBodyProfile(), ...local.userProfile, ...remote.userProfile }
+      : { ...createDefaultFemaleBodyProfile(), ...(remote.userProfile || {}), ...local.userProfile };
+
+  const localCycleTs = local.cycleTracking?.updatedAtMs || 0;
+  const remoteCycleTs = remote.cycleTracking?.updatedAtMs || 0;
+  const mergedCycleTracking: GymCycleTrackingState =
+    remote.cycleTracking && remoteCycleTs > localCycleTs
+      ? { ...createDefaultCycleTracking(), ...local.cycleTracking, ...remote.cycleTracking }
+      : { ...createDefaultCycleTracking(), ...(remote.cycleTracking || {}), ...local.cycleTracking };
+
+  const localPrefsTs = local.gymPreferences?.updatedAtMs || 0;
+  const remotePrefsTs = remote.gymPreferences?.updatedAtMs || 0;
+  const mergedPreferences: GymUserPreferences =
+    remote.gymPreferences && remotePrefsTs > localPrefsTs
+      ? { ...createDefaultGymPreferences(), ...local.gymPreferences, ...remote.gymPreferences }
+      : { ...createDefaultGymPreferences(), ...(remote.gymPreferences || {}), ...(local.gymPreferences || {}) };
+
+  const nextRevision = Math.max(local.syncRevision || 0, remote.syncRevision || 0);
 
   const remoteIsNewer = (remote.clientUpdatedAt || 0) > (local.clientUpdatedAt || 0);
   const winnerBase: GymClientPersistedState = remoteIsNewer
@@ -493,12 +603,11 @@ export function mergeGymClientAndServerState(
         exerciseLogs: mergedLogs,
         workoutHistory: mergedHistory,
         bodyMetricsHistory: mergedMetrics,
-        userProfile: remote.userProfile
-          ? { ...createDefaultFemaleBodyProfile(), ...remote.userProfile }
-          : local.userProfile,
-        cycleTracking: remote.cycleTracking
-          ? { ...createDefaultCycleTracking(), ...remote.cycleTracking }
-          : local.cycleTracking,
+        userProfile: mergedUserProfile,
+        cycleTracking: mergedCycleTracking,
+        gymPreferences: mergedPreferences,
+        deletedWorkoutIds: mergedDeletedIds,
+        syncRevision: nextRevision,
         exerciseRestrictions:
           Array.isArray(remote.exerciseRestrictions) &&
           remote.exerciseRestrictions.length > 0
@@ -524,6 +633,11 @@ export function mergeGymClientAndServerState(
         exerciseLogs: mergedLogs,
         workoutHistory: mergedHistory,
         bodyMetricsHistory: mergedMetrics,
+        userProfile: mergedUserProfile,
+        cycleTracking: mergedCycleTracking,
+        gymPreferences: mergedPreferences,
+        deletedWorkoutIds: mergedDeletedIds,
+        syncRevision: nextRevision,
       };
 
   return normalizeDailySessionRollover({

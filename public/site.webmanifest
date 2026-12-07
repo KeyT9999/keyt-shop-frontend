@@ -1,7 +1,8 @@
 {
-  "name": "Mindora AI",
-  "short_name": "Mindora AI",
-  "description": "Kho dịch vụ số đa dạng, uy tín, hỗ trợ tận tâm",
+  "id": "/",
+  "name": "Tiệm Tạp Hóa KeyT & Gym Coach",
+  "short_name": "KeyT Gym",
+  "description": "Tiện ích công nghệ và Huấn luyện viên Gym cá nhân hóa KeyT hoạt động mượt cả khi ngoại tuyến",
   "icons": [
     {
       "src": "/favicon-16x16.png",
@@ -16,12 +17,14 @@
     {
       "src": "/favicon-192x192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
       "src": "/favicon.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
       "src": "/apple-touch-icon.png",
@@ -29,9 +32,23 @@
       "type": "image/png"
     }
   ],
-  "theme_color": "#fbbf24",
-  "background_color": "#ffffff",
+  "shortcuts": [
+    {
+      "name": "KeyT Gym Nam",
+      "short_name": "Gym Nam",
+      "url": "/gym/nam",
+      "icons": [{ "src": "/favicon-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "KeyT Gym Nữ",
+      "short_name": "Gym Nữ",
+      "url": "/gym/nu",
+      "icons": [{ "src": "/favicon-192x192.png", "sizes": "192x192" }]
+    }
+  ],
+  "theme_color": "#1E293B",
+  "background_color": "#F8FAFC",
   "display": "standalone",
-  "start_url": "/",
+  "start_url": "/gym",
   "scope": "/"
 }

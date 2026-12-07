@@ -104,12 +104,63 @@ export interface GymSplitDayConfig {
   exerciseIds: string[];
 }
 
+export type GymSetType = 'normal' | 'warmup' | 'dropset' | 'superset';
+
 export interface GymSetDetailItem {
   setNumber: number;
   weightKg: number;
   reps: number;
   isWarmup?: boolean;
+  setType?: GymSetType;
+  /** Reps In Reserve (0 = failure/RPE 10, 4 = light/RPE 6) */
+  rir?: number;
+  supersetGroup?: string;
+  durationSeconds?: number;
   completed: boolean;
+}
+
+export interface GymOneRmPoint {
+  dateKey: string;
+  est1RM: number;
+  weightKg: number;
+  reps: number;
+}
+
+export interface GymSessionExerciseRecord {
+  exerciseId: string;
+  vietnameseName?: string;
+  sets: GymSetDetailItem[];
+  volumeKg: number;
+}
+
+export interface GymUserPreferences {
+  effortScale: 'rir' | 'rpe' | 'off';
+  progressionMode: 'double' | 'linear';
+  scheduleMode: 'rotation' | 'weekday';
+  barWeightKg: number;
+  availablePlatesKg: number[];
+  restFlashEnabled: boolean;
+  autoWakeLock: boolean;
+  warmupRampEnabled: boolean;
+  updatedAtMs: number;
+}
+
+export type GymAiCoachActionType =
+  | 'adjust_weight'
+  | 'substitute_exercise'
+  | 'set_deload_mode'
+  | 'apply_recommended_split';
+
+export interface GymAiCoachAction {
+  id: string;
+  type: GymAiCoachActionType;
+  titleVi: string;
+  reasonVi: string;
+  exerciseId?: string;
+  weightKg?: number;
+  fromExerciseId?: string;
+  toExerciseId?: string;
+  enabled?: boolean;
 }
 
 export interface GymWorkoutSetDraft {
@@ -135,6 +186,9 @@ export interface GymExerciseUserLog {
   setsCompletedToday?: number[];
   setsCompletedDateKey?: string;
   setsDetail?: GymSetDetailItem[];
+  lastSessionSets?: GymSetDetailItem[];
+  stalledSessionsCount?: number;
+  oneRmHistory?: GymOneRmPoint[];
   updatedAtMs: number;
 }
 
@@ -219,6 +273,8 @@ export interface GymAiChatMessage {
   role: 'user' | 'assistant';
   content: string;
   provider?: string;
+  actions?: GymAiCoachAction[];
+  appliedActionIds?: string[];
   createdAtMs: number;
 }
 
@@ -238,12 +294,15 @@ export interface GymWorkoutHistoryEntry {
   caloriesBurned: number;
   prCount: number;
   prHighlights: string[];
+  exercises?: GymSessionExerciseRecord[];
+  notes?: string;
+  updatedAtMs?: number;
   createdAtMs: number;
 }
 
 export type GymWorkoutSummary = Pick<GymWorkoutHistoryEntry,
   'dayId' | 'dayTitle' | 'durationMinutes' | 'totalVolumeKg' |
-  'completedExercisesCount' | 'caloriesBurned' | 'prHighlights'
+  'completedExercisesCount' | 'caloriesBurned' | 'prHighlights' | 'exercises' | 'notes'
 > & {
   nextDayId: string;
   plannedExercisesCount: number;
@@ -280,6 +339,9 @@ export interface GymClientPersistedState {
   cycleTracking: GymCycleTrackingState;
   exerciseRestrictions: GymExerciseRestriction[];
   aiChatHistory: GymAiChatMessage[];
+  gymPreferences?: GymUserPreferences;
+  deletedWorkoutIds?: string[];
+  syncRevision?: number;
   clientUpdatedAt: number;
 }
 
@@ -302,6 +364,10 @@ export interface GymServerProfilePayload {
   cycleTracking?: GymCycleTrackingState;
   exerciseRestrictions?: GymExerciseRestriction[];
   aiChatHistory?: GymAiChatMessage[];
+  gymPreferences?: GymUserPreferences;
+  deletedWorkoutIds?: string[];
+  syncRevision?: number;
+  expectedRevision?: number;
   clientUpdatedAt: number;
   updatedAt?: string;
 }

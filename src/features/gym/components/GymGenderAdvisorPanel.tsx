@@ -24,10 +24,13 @@ import {
   SlidersHorizontal,
   Trophy,
   Utensils,
+  WifiOff,
 } from 'lucide-react';
+import { IS_GYM_PRO_V3_ENABLED } from '../../../config/features';
 import type { GymCloudSyncStatus } from '../hooks/useGymCoachState';
 import type {
   GymBodyMetricEntry,
+  GymClientPersistedState,
   GymCycleTrackingState,
   GymExerciseDefinition,
   GymExerciseUserLog,
@@ -36,6 +39,7 @@ import type {
   GymSetDetailItem,
   GymSplitDayConfig,
   GymSymptomCode,
+  GymUserPreferences,
   GymWorkoutHistoryEntry,
   GymWorkoutSetDraft,
   GymWorkoutStatus,
@@ -45,16 +49,18 @@ import {
   computeSmartSetRecommendation,
   resolveGenderReadinessStatus,
 } from '../utils/gymCycleAndProgressionUtils';
+import type { GymImportPreviewResult } from '../utils/gymDataPortability';
 import {
   buildSessionsFromSavedSplitDays,
   generateGenderWorkoutAndNutritionPlan,
   type GenderWorkoutAndNutritionRecommendation,
 } from '../utils/gymGenderAdvisorUtils';
-import { getTodayLocalDateKey } from '../utils/gymStateUtils';
+import { createDefaultGymPreferences, getTodayLocalDateKey } from '../utils/gymStateUtils';
 import { getExerciseDraftProgress, selectWorkoutSetDrafts } from '../utils/gymWorkoutProgress';
 import ExerciseReferenceDualView from './ExerciseReferenceDualView';
 import GymInlineMetricsTools from './GymInlineMetricsTools';
 import GymMannequin3DViewer from './GymMannequin3DViewer';
+import { GymMiniBodyMap } from './GymMuscleHeatmapCard';
 import GymNutritionTabView from './GymNutritionTabView';
 import GymProfileSetupTabView from './GymProfileSetupTabView';
 import GymProgressHistoryModal from './GymProgressHistoryModal';
@@ -69,9 +75,12 @@ interface GymGenderAdvisorPanelProps {
   savedGenderDays?: GymSplitDayConfig[];
   activeGenderDayId?: string;
   syncStatus?: GymCloudSyncStatus;
+  isOnline?: boolean;
   workoutStreak?: number;
   userProfile: GymFemaleBodyProfile;
   cycleTracking: GymCycleTrackingState;
+  gymPreferences?: GymUserPreferences;
+  persistedState?: GymClientPersistedState;
   exerciseLogs?: Record<string, GymExerciseUserLog>;
   workoutHistory?: GymWorkoutHistoryEntry[];
   bodyMetricsHistory?: GymBodyMetricEntry[];
@@ -80,6 +89,8 @@ interface GymGenderAdvisorPanelProps {
   onSelectGenderDay?: (dayId: string) => void;
   onSaveProfile: (patch: Partial<GymFemaleBodyProfile>) => void;
   onSaveCycle: (patch: Partial<GymCycleTrackingState>) => void;
+  onSavePreferences?: (patch: Partial<GymUserPreferences>) => void;
+  onRetryCloudSync?: () => void;
   onApplyRecommendedSplit: (days: GymSplitDayConfig[]) => void;
   onSelectExerciseFor3D: (exerciseId: string) => void;
   onSaveExerciseLog?: (
@@ -98,6 +109,18 @@ interface GymGenderAdvisorPanelProps {
   onAddWaterIntakeMl?: (deltaMl: number) => void;
   onRecordTodayBodyMetrics?: () => void;
   onCompleteSession?: (summary: GymWorkoutSummary) => void;
+  onUpdateWorkoutSession?: (
+    sessionId: string,
+    patch: {
+      dayTitle?: string;
+      dateKey?: string;
+      durationMinutes?: number;
+      totalVolumeKg?: number;
+      notes?: string;
+    }
+  ) => void;
+  onDeleteWorkoutSession?: (sessionId: string) => void;
+  onImportData?: (preview: GymImportPreviewResult) => void;
   onOpenSubstituteModal?: () => void;
   onOpenCustomizerModal?: () => void;
   onOpenProgressModal?: () => void;
@@ -171,9 +194,12 @@ export default function GymGenderAdvisorPanel({
   savedGenderDays,
   activeGenderDayId,
   syncStatus = 'local-only',
+  isOnline = true,
   workoutStreak = 0,
   userProfile,
   cycleTracking,
+  gymPreferences,
+  persistedState,
   exerciseLogs = {},
   workoutHistory = [],
   bodyMetricsHistory = [],
@@ -182,16 +208,22 @@ export default function GymGenderAdvisorPanel({
   onSelectGenderDay,
   onSaveProfile,
   onSaveCycle,
+  onSavePreferences,
+  onRetryCloudSync,
   onApplyRecommendedSplit,
   onSelectExerciseFor3D,
   onSaveExerciseLog,
   onAddWaterIntakeMl,
   onRecordTodayBodyMetrics,
   onCompleteSession,
+  onUpdateWorkoutSession,
+  onDeleteWorkoutSession,
+  onImportData,
   onOpenSubstituteModal,
   onOpenCustomizerModal,
   onOpenAiCoachDrawer,
 }: GymGenderAdvisorPanelProps) {
+  const effectivePreferences = gymPreferences ?? createDefaultGymPreferences();
   const [draftProfile, setDraftProfile] = useState<GymFemaleBodyProfile>(() => ({
     ...userProfile,
     gender: activeGender,
@@ -290,18 +322,18 @@ export default function GymGenderAdvisorPanel({
     [activeGender, draftProfile, draftCycle, currentExercise]
   );
 
-  const setRecommendation = useMemo(
-    () =>
-      currentExercise
-        ? computeSmartSetRecommendation(
-            currentExercise,
-            exerciseLogs[currentExercise.id],
-            readinessStatus,
-            activeGender
-          )
-        : null,
-    [currentExercise, exerciseLogs, readinessStatus, activeGender]
-  );
+  const setRecommendation = currentExercise
+    ? computeSmartSetRecommendation(
+        currentExercise,
+        exerciseLogs[currentExercise.id],
+        readinessStatus,
+        activeGender,
+        {
+          goalLabel: currentGoalLabel,
+          progressionMode: effectivePreferences.progressionMode,
+        }
+      )
+    : null;
 
   const updateProfileLive = (patch: Partial<GymFemaleBodyProfile>) => {
     setDraftProfile((prev) => {
@@ -355,6 +387,8 @@ export default function GymGenderAdvisorPanel({
   const sessionProgressPct = sessionExercises.length ? Math.round(completedInSessionCount / sessionExercises.length * 100) : 0;
   const loggedWorkingSetCount = sessionExercises.reduce((sum, { exercise }) =>
     sum + getExerciseDraftProgress(draftsByExercise.get(exercise.id)).completedSets.length, 0);
+  const liveSessionVolumeKg = sessionExercises.reduce((sum, { exercise }) =>
+    sum + getExerciseDraftProgress(draftsByExercise.get(exercise.id)).volume, 0);
   const fullyCompleted = sessionExercises.length > 0 && completedInSessionCount === sessionExercises.length;
   const finishedCurrentExercise = Boolean(currentExercise && isExerciseDone(currentExercise.id));
 
@@ -375,6 +409,20 @@ export default function GymGenderAdvisorPanel({
     const totalVolumeKg = sessionExercises.reduce((sum, { exercise }) =>
       sum + getExerciseDraftProgress(draftsByExercise.get(exercise.id)).volume, 0);
 
+    const sessionExerciseRecords = sessionExercises
+      .map(({ exercise }) => {
+        const draft = draftsByExercise.get(exercise.id);
+        const doneSets = draft?.sets.filter((s) => s.completed) || [];
+        const progress = getExerciseDraftProgress(draft);
+        return {
+          exerciseId: exercise.id,
+          vietnameseName: exercise.vietnameseName,
+          sets: doneSets,
+          volumeKg: Number(progress.volume.toFixed(2)),
+        };
+      })
+      .filter((item) => item.sets.length > 0);
+
     onCompleteSession({
       dayId: currentSession.id,
       dayTitle: currentSession.dayLabelVi + ': ' + currentSession.titleVi,
@@ -391,6 +439,7 @@ export default function GymGenderAdvisorPanel({
         const { newPrKg } = getExerciseDraftProgress(draftsByExercise.get(exercise.id));
         return newPrKg ? [exercise.vietnameseName + ': ' + newPrKg + 'kg'] : [];
       }).slice(0, 5),
+      exercises: sessionExerciseRecords,
     });
     setShowPartialConfirmation(false);
     setLocalWorkoutDrafts((drafts) => drafts.filter((draft) => draft.dayId !== currentSession.id));
@@ -573,6 +622,33 @@ export default function GymGenderAdvisorPanel({
         </div>
       </header>
 
+      {/* Offline / Deferred Sync Banner (Never lose gym logs when basement 4G drops) */}
+      {IS_GYM_PRO_V3_ENABLED && (!isOnline || syncStatus === 'offline-saved') && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900"
+        >
+          <div className="flex items-center gap-2">
+            <WifiOff size={15} className="text-amber-700 shrink-0" aria-hidden="true" />
+            <span>
+              {!isOnline
+                ? 'Đang tập ngoại tuyến — mọi hiệp tập đều được lưu an toàn trên máy và sẽ tự đồng bộ khi có mạng.'
+                : 'Có thay đổi chưa đồng bộ lên Cloud (đã lưu an toàn trên máy).'}
+            </span>
+          </div>
+          {isOnline && onRetryCloudSync && (
+            <button
+              type="button"
+              onClick={onRetryCloudSync}
+              className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer"
+            >
+              Đồng bộ ngay
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 2. DESKTOP SEGMENTED NAVIGATION BAR (Hidden on Mobile, replaced by Fixed Bottom Bar) */}
       <nav
         aria-label="Điều hướng khu vực tập luyện"
@@ -672,19 +748,32 @@ export default function GymGenderAdvisorPanel({
               {/* Today's Session Hero Card */}
               {currentSession && (
                 <div className="rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
                       <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-[#F05A28]">
                         {currentSession.dayLabelVi} • {currentSession.focusTagVi}
                       </span>
                       <h2 className="text-base sm:text-lg font-black text-slate-900 mt-0.5 leading-snug">
                         {currentSession.titleVi}
                       </h2>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1">
+                          <Clock size={11} aria-hidden="true" />
+                          <span>~{currentSession.estimatedMinutes}p</span>
+                        </span>
+                        {IS_GYM_PRO_V3_ENABLED && liveSessionVolumeKg > 0 && (
+                          <span className="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold tabular-nums">
+                            {Math.round(liveSessionVolumeKg).toLocaleString('vi-VN')} kg Volume
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <span className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1 shrink-0">
-                      <Clock size={12} />
-                      <span>~{currentSession.estimatedMinutes}p</span>
-                    </span>
+
+                    {IS_GYM_PRO_V3_ENABLED && (
+                      <GymMiniBodyMap
+                        exerciseIds={sessionExercises.map((item) => item.exercise.id)}
+                      />
+                    )}
                   </div>
 
                   {/* Progress Bar */}
@@ -940,6 +1029,7 @@ export default function GymGenderAdvisorPanel({
                     savedSets={currentDraft?.sets}
                     goalLabel={currentGoalLabel}
                     recommendation={setRecommendation}
+                    preferences={effectivePreferences}
                     onSaveLog={(w, r, tip, extra) => {
                       const workout = { gender: activeGender, dayId: currentSession.id, goalLabel: currentGoalLabel };
                       if (!workoutSetDrafts && extra?.setsDetail) {
@@ -1061,7 +1151,17 @@ export default function GymGenderAdvisorPanel({
           userProfile={draftProfile}
           exerciseLogs={exerciseLogs}
           workoutHistory={workoutHistory}
+          workoutSetDrafts={workoutSetDrafts ?? localWorkoutDrafts}
+          splitDays={
+            savedGenderDays && savedGenderDays.length > 0
+              ? savedGenderDays
+              : recommendation.recommendedSplitDays
+          }
           bodyMetricsHistory={bodyMetricsHistory}
+          persistedState={persistedState}
+          onUpdateWorkoutSession={onUpdateWorkoutSession}
+          onDeleteWorkoutSession={onDeleteWorkoutSession}
+          onImportData={onImportData}
           onRecordTodayBodyMetrics={() => {
             if (onRecordTodayBodyMetrics) {
               onRecordTodayBodyMetrics();
@@ -1077,8 +1177,10 @@ export default function GymGenderAdvisorPanel({
           gender={activeGender}
           draftProfile={draftProfile}
           draftCycle={draftCycle}
+          gymPreferences={effectivePreferences}
           onUpdateProfileLive={updateProfileLive}
           onUpdateCycleLive={updateCycleLive}
+          onUpdatePreferences={onSavePreferences}
           onToggleSymptom={toggleSymptom}
           onSubmitForm={handleSubmitForm}
           onOpenCustomizerModal={onOpenCustomizerModal}

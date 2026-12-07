@@ -3,6 +3,8 @@ import {
   BellRing,
   Check,
   Disc,
+  Flame,
+  Gauge,
   Minus,
   NotebookPen,
   Play,
@@ -12,21 +14,28 @@ import {
   Sparkles,
   Sun,
   Timer,
+  Trash2,
   Trophy,
+  Undo2,
 } from 'lucide-react';
+import { IS_GYM_PRO_V3_ENABLED } from '../../../config/features';
 import type {
   GymExerciseDefinition,
   GymExerciseUserLog,
   GymGenderMode,
   GymSetDetailItem,
+  GymSetType,
+  GymUserPreferences,
 } from '../types/gym';
 import {
   buildDefaultSetsForExercise,
   computeEstimated1RM,
   computePlateBreakdownPerSide,
+  formatEffortBadge,
   getGenderDefaultWeightKg,
   type SmartSetRecommendation,
 } from '../utils/gymCycleAndProgressionUtils';
+import { createDefaultGymPreferences } from '../utils/gymStateUtils';
 
 interface WakeLockSentinelLike {
   released?: boolean;
@@ -42,6 +51,7 @@ interface GymInlineMetricsToolsProps {
   savedSets?: GymSetDetailItem[];
   goalLabel: string;
   recommendation?: SmartSetRecommendation;
+  preferences?: GymUserPreferences;
   onSaveLog: (
     weightKg: number,
     repsNote: string,
@@ -111,12 +121,13 @@ function resolveEquipmentStep(
 
 function resolvePerSidePlateTargetKg(
   exercise: GymExerciseDefinition,
-  totalOrSideWeightKg: number
+  totalOrSideWeightKg: number,
+  barWeightKg = 20
 ): { perSideKg: number; barNoteVi: string } {
   if (/gồm đòn 20kg/i.test(exercise.weightUnitLabel)) {
     return {
-      perSideKg: Math.max(0, (totalOrSideWeightKg - 20) / 2),
-      barNoteVi: 'Đã trừ thanh đòn Olympic 20kg',
+      perSideKg: Math.max(0, (totalOrSideWeightKg - barWeightKg) / 2),
+      barNoteVi: `Đã trừ thanh đòn ${barWeightKg}kg`,
     };
   }
   if (/mỗi bên/i.test(exercise.weightUnitLabel)) {
@@ -131,6 +142,29 @@ function resolvePerSidePlateTargetKg(
   };
 }
 
+const RIR_CYCLE: Array<number | undefined> = [2, 1, 0, 3, 4, undefined];
+const SET_TYPE_CYCLE: GymSetType[] = ['normal', 'dropset', 'superset'];
+
+function getNextRir(current: number | undefined): number | undefined {
+  const idx = RIR_CYCLE.indexOf(current);
+  return RIR_CYCLE[(idx + 1) % RIR_CYCLE.length];
+}
+
+function getNextSetType(current: GymSetType | undefined): GymSetType {
+  const safe = current === 'dropset' || current === 'superset' ? current : 'normal';
+  const idx = SET_TYPE_CYCLE.indexOf(safe);
+  return SET_TYPE_CYCLE[(idx + 1) % SET_TYPE_CYCLE.length];
+}
+
+function renumberWorkingSets(sets: GymSetDetailItem[]): GymSetDetailItem[] {
+  let workingIndex = 1;
+  return sets.map((s) =>
+    s.isWarmup || s.setType === 'warmup'
+      ? { ...s, isWarmup: true, setType: 'warmup', setNumber: 0 }
+      : { ...s, isWarmup: false, setNumber: workingIndex++ }
+  );
+}
+
 /**
  * Clean Light Sport (Hevy / Nike Training Club style) Set-by-Set Tracker
  * Large touch targets (44px+), high-contrast numbers, 1-tap set completion,
@@ -143,8 +177,10 @@ export default function GymInlineMetricsTools({
   savedSets,
   goalLabel,
   recommendation,
+  preferences,
   onSaveLog,
 }: GymInlineMetricsToolsProps) {
+  const effectivePrefs = preferences ?? createDefaultGymPreferences();
   const defaultWeight = getGenderDefaultWeightKg(exercise, gender);
   const initialWeight =
     savedLog?.weightKg ?? recommendation?.recommendedWeightKg ?? defaultWeight;
@@ -152,6 +188,7 @@ export default function GymInlineMetricsTools({
   const [secondsLeft, setSecondsLeft] = useState<number>(exercise.restSeconds);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [finishedAlert, setFinishedAlert] = useState<boolean>(false);
+  const [flashActive, setFlashActive] = useState<boolean>(false);
   const restEndAtRef = useRef<number | null>(null);
 
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(false);
@@ -163,8 +200,12 @@ export default function GymInlineMetricsTools({
   const [personalTip, setPersonalTip] = useState<string>(
     savedLog?.seatPinNote || savedLog?.personalTip || ''
   );
+  const [undoSnapshot, setUndoSnapshot] = useState<GymSetDetailItem[] | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
+  const includeWarmupDefault = effectivePrefs.warmupRampEnabled && weightKg >= 25;
   const setsDetail = savedSets ??
-    buildDefaultSetsForExercise(exercise, weightKg, weightKg >= 25, goalLabel);
+    buildDefaultSetsForExercise(exercise, weightKg, includeWarmupDefault, goalLabel);
   const goal = getWorkoutGoal(goalLabel);
 
   const [notesOpen, setNotesOpen] = useState<boolean>(false);
@@ -202,6 +243,10 @@ export default function GymInlineMetricsTools({
         setSecondsLeft(exercise.restSeconds);
         playGentleRestChime();
         triggerRestVibration();
+        if (effectivePrefs.restFlashEnabled) {
+          setFlashActive(true);
+          window.setTimeout(() => setFlashActive(false), 1800);
+        }
       } else {
         setSecondsLeft(remaining);
       }
@@ -220,13 +265,41 @@ export default function GymInlineMetricsTools({
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isRunning, exercise.restSeconds]);
+  }, [isRunning, exercise.restSeconds, effectivePrefs.restFlashEnabled]);
 
   useEffect(() => {
+    const requestWake = async () => {
+      try {
+        const navWithWake = navigator as Navigator & {
+          wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+        };
+        if (navWithWake.wakeLock?.request && !wakeLockRef.current) {
+          wakeLockRef.current = await navWithWake.wakeLock.request('screen');
+          setWakeLockActive(true);
+        }
+      } catch {
+        setWakeLockActive(false);
+      }
+    };
+
+    if (effectivePrefs.autoWakeLock) {
+      void requestWake();
+    }
+
+    const onVisibilityReacquire = () => {
+      if (document.visibilityState === 'visible' && (effectivePrefs.autoWakeLock || wakeLockActive)) {
+        wakeLockRef.current = null;
+        void requestWake();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityReacquire);
+
     return () => {
+      document.removeEventListener('visibilitychange', onVisibilityReacquire);
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
       wakeLockRef.current?.release().catch(() => undefined);
     };
-  }, []);
+  }, [effectivePrefs.autoWakeLock, wakeLockActive]);
 
   const handleToggleWakeLock = async () => {
     if (wakeLockActive) {
@@ -317,14 +390,72 @@ export default function GymInlineMetricsTools({
     );
   };
 
+  const handleAddWorkingSet = () => {
+    if (setsDetail.length >= 12) return;
+    const lastWorking = [...setsDetail].reverse().find((s) => !s.isWarmup);
+    const nextList = renumberWorkingSets([
+      ...setsDetail,
+      {
+        setNumber: setsDetail.length + 1,
+        weightKg: lastWorking?.weightKg ?? weightKg,
+        reps: lastWorking?.reps ?? goal.defaultAmount,
+        isWarmup: false,
+        setType: 'normal',
+        completed: false,
+      },
+    ]);
+    persistMetrics(weightKg, repsNote, personalTip, nextList);
+  };
+
+  const handleRemoveSet = (targetIdx: number) => {
+    if (setsDetail.length <= 1) return;
+    setUndoSnapshot(setsDetail);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = window.setTimeout(() => setUndoSnapshot(null), 5000);
+    const nextList = renumberWorkingSets(setsDetail.filter((_, idx) => idx !== targetIdx));
+    persistMetrics(weightKg, repsNote, personalTip, nextList);
+  };
+
+  const handleUndoRemoveSet = () => {
+    if (!undoSnapshot) return;
+    const restored = undoSnapshot;
+    setUndoSnapshot(null);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    persistMetrics(weightKg, repsNote, personalTip, restored);
+  };
+
+  const handleCycleEffort = (targetIdx: number) => {
+    const nextSets = setsDetail.map((row, idx) =>
+      idx === targetIdx ? { ...row, rir: getNextRir(row.rir) } : row
+    );
+    persistMetrics(weightKg, repsNote, personalTip, nextSets);
+  };
+
+  const handleCycleSetType = (targetIdx: number) => {
+    const nextSets = setsDetail.map((row, idx) => {
+      if (idx !== targetIdx || row.isWarmup) return row;
+      const nextType = getNextSetType(row.setType);
+      return {
+        ...row,
+        setType: nextType,
+        supersetGroup: nextType === 'superset' ? row.supersetGroup || 'A' : undefined,
+      };
+    });
+    persistMetrics(weightKg, repsNote, personalTip, nextSets);
+  };
+
   const plateInfo = useMemo(() => {
     if (!exercise.isPlateLoadedPerSide || weightKg <= 0) return null;
-    const { perSideKg, barNoteVi } = resolvePerSidePlateTargetKg(exercise, weightKg);
+    const { perSideKg, barNoteVi } = resolvePerSidePlateTargetKg(
+      exercise,
+      weightKg,
+      effectivePrefs.barWeightKg
+    );
     return {
-      ...computePlateBreakdownPerSide(perSideKg),
+      ...computePlateBreakdownPerSide(perSideKg, effectivePrefs.availablePlatesKg),
       barNoteVi,
     };
-  }, [exercise, weightKg]);
+  }, [exercise, weightKg, effectivePrefs.barWeightKg, effectivePrefs.availablePlatesKg]);
 
   const prKg = Math.max(savedLog?.personalRecordKg || 0, savedLog?.weightKg || 0);
   const est1Rm =
@@ -538,6 +669,48 @@ export default function GymInlineMetricsTools({
         </div>
       )}
 
+      {/* Double Progression Explanation Strip */}
+      {IS_GYM_PRO_V3_ENABLED && recommendation?.targetRepHintVi && (
+        <div className="rounded-2xl bg-orange-50/70 border border-orange-200/80 px-3.5 py-2 text-xs text-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0">
+            <Flame size={14} className="text-[#F05A28] shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="leading-snug">{recommendation.reasonVi}</span>
+          </div>
+          <span className="px-2 py-0.5 rounded-full bg-white border border-orange-200 text-[#F05A28] text-[11px] font-extrabold shrink-0">
+            {recommendation.targetRepHintVi}
+          </span>
+        </div>
+      )}
+
+      {/* Loud-Gym Visual Flash Alert when Rest Timer finishes */}
+      {finishedAlert && !isRunning && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold transition-colors ${
+            flashActive
+              ? 'bg-emerald-600 border-emerald-700 text-white shadow-md motion-safe:animate-pulse'
+              : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <BellRing size={15} className="shrink-0" aria-hidden="true" />
+            <span>Hết giờ nghỉ! Sẵn sàng vào hiệp tiếp theo.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFinishedAlert(false)}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+              flashActive
+                ? 'bg-white/20 text-white hover:bg-white/30'
+                : 'bg-emerald-600 text-white hover:bg-emerald-700'
+            }`}
+          >
+            Đã rõ
+          </button>
+        </div>
+      )}
+
       {/* 2. Hevy / Strong Style Vertical Set-by-Set Table (Thumb-Friendly 48px Rows!) */}
       <div
         role="group"
@@ -557,6 +730,29 @@ export default function GymInlineMetricsTools({
           const setLabel = setItem.isWarmup
             ? 'Khởi động'
             : `Hiệp ${setItem.setNumber}`;
+          const setType: GymSetType = setItem.isWarmup
+            ? 'warmup'
+            : setItem.setType || 'normal';
+          const effortBadge = !setItem.isWarmup
+            ? formatEffortBadge(setItem.rir, effectivePrefs.effortScale)
+            : null;
+          const badgeCode =
+            setType === 'warmup'
+              ? 'KĐ'
+              : setType === 'dropset'
+                ? 'DS'
+                : setType === 'superset'
+                  ? 'SS'
+                  : String(setItem.setNumber);
+          const badgeTone = isDone
+            ? 'bg-emerald-600 text-white'
+            : setType === 'warmup'
+              ? 'bg-amber-100 text-amber-800'
+              : setType === 'dropset'
+                ? 'bg-violet-100 text-violet-800'
+                : setType === 'superset'
+                  ? 'bg-sky-100 text-sky-800'
+                  : 'bg-slate-100 text-slate-700';
 
           return (
             <div
@@ -565,21 +761,60 @@ export default function GymInlineMetricsTools({
                 isDone ? 'bg-emerald-50/70' : 'bg-white'
               }`}
             >
-              <div className="col-span-3 flex items-center gap-2">
-                <span
-                  className={`w-6 h-6 rounded-lg text-xs font-extrabold flex items-center justify-center shrink-0 ${
-                    isDone
-                      ? 'bg-emerald-600 text-white'
-                      : setItem.isWarmup
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-slate-100 text-slate-700'
+              <div className="col-span-3 flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  disabled={setItem.isWarmup || !IS_GYM_PRO_V3_ENABLED}
+                  onClick={() => handleCycleSetType(idx)}
+                  aria-label={setItem.isWarmup ? 'Loại set làm nóng' : `Đổi loại set số ${setItem.setNumber}`}
+                  title={
+                    setItem.isWarmup
+                      ? 'Hiệp làm nóng'
+                      : 'Bấm để đổi loại hiệp: Bình thường → Drop set (DS) → Superset (SS)'
+                  }
+                  className={`w-7 h-7 rounded-lg text-xs font-extrabold flex items-center justify-center shrink-0 transition-colors ${badgeTone} ${
+                    setItem.isWarmup ? 'cursor-default' : 'cursor-pointer hover:opacity-85'
                   }`}
                 >
-                  {setItem.isWarmup ? 'KĐ' : setItem.setNumber}
-                </span>
-                <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">
-                  {setItem.isWarmup ? 'Làm nóng' : `Hiệp ${setItem.setNumber}`}
-                </span>
+                  {badgeCode}
+                </button>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                    {setType === 'warmup'
+                      ? 'Làm nóng'
+                      : setType === 'dropset'
+                        ? `Drop ${setItem.setNumber}`
+                        : setType === 'superset'
+                          ? `Superset ${setItem.setNumber}`
+                          : `Hiệp ${setItem.setNumber}`}
+                  </div>
+                  {IS_GYM_PRO_V3_ENABLED && !setItem.isWarmup && effectivePrefs.effortScale !== 'off' && (
+                    <button
+                      type="button"
+                      onClick={() => handleCycleEffort(idx)}
+                      aria-label={`Chấm độ nặng set số ${setItem.setNumber}`}
+                      title={
+                        effortBadge
+                          ? `${effortBadge.label}: ${effortBadge.meta.descVi} (Bấm để đổi)`
+                          : 'Bấm để chấm độ nặng hiệp (RIR/RPE)'
+                      }
+                      className={`mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold transition-colors cursor-pointer ${
+                        effortBadge
+                          ? effortBadge.meta.toneClass
+                          : 'bg-slate-50 border-slate-200 text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <Gauge size={10} aria-hidden="true" />
+                      <span>
+                        {effortBadge
+                          ? effortBadge.label
+                          : effectivePrefs.effortScale === 'rpe'
+                            ? '+ RPE'
+                            : '+ RIR'}
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="col-span-3 text-center text-sm font-extrabold text-slate-900 tabular-nums">
@@ -587,7 +822,7 @@ export default function GymInlineMetricsTools({
               </div>
 
               <div className="col-span-3 text-center text-xs sm:text-sm font-semibold text-slate-600 tabular-nums">
-                <div>{setItem.isWarmup ? '12 lần' : goal.label}</div>
+                <div>{setItem.isWarmup ? `${setItem.reps || 12} lần` : goal.label}</div>
                 {!setItem.isWarmup && setItem.setNumber > goal.minWorkingSets && (
                   <div className="text-[10px] font-medium">Tùy chọn</div>
                 )}
@@ -613,7 +848,18 @@ export default function GymInlineMetricsTools({
                 )}
               </div>
 
-              <div className="col-span-3 flex justify-end">
+              <div className="col-span-3 flex items-center justify-end gap-1">
+                {IS_GYM_PRO_V3_ENABLED && setsDetail.length > 1 && !isDone && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveSet(idx)}
+                    aria-label={setItem.isWarmup ? 'Xóa set làm nóng' : `Xóa set số ${setItem.setNumber}`}
+                    title="Xóa hiệp này"
+                    className="w-8 h-10 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label={setLabel}
@@ -632,44 +878,96 @@ export default function GymInlineMetricsTools({
             </div>
           );
         })}
+
+        {IS_GYM_PRO_V3_ENABLED && (
+          <div className="px-3.5 py-2 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <button
+              type="button"
+              onClick={handleAddWorkingSet}
+              disabled={setsDetail.length >= 12}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold transition-colors cursor-pointer disabled:opacity-40"
+            >
+              <Plus size={13} />
+              <span>Thêm hiệp</span>
+            </button>
+
+            {undoSnapshot ? (
+              <button
+                type="button"
+                onClick={handleUndoRemoveSet}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 font-bold transition-colors cursor-pointer"
+              >
+                <Undo2 size={13} />
+                <span>Hoàn tác xóa hiệp</span>
+              </button>
+            ) : (
+              <span className="text-[11px] text-slate-500">
+                Chạm số hiệp đổi DS/SS • Chạm RIR/RPE chấm độ nặng
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 3. Active Rest Countdown Bar (High-contrast Navy Pill when running) */}
       {isRunning && (
-        <div className="rounded-2xl bg-[#1E293B] text-white px-4 py-3 flex items-center justify-between gap-3 shadow-lg">
-          <div className="flex items-center gap-2.5">
-            <Timer size={18} className="text-[#F05A28] shrink-0" />
-            <div>
-              <div className="text-[11px] font-semibold text-slate-300">
-                Đang nghỉ giữa hiệp
+        <div className="rounded-2xl bg-[#1E293B] text-white px-4 py-3 space-y-2.5 shadow-lg">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Timer size={18} className="text-[#F05A28] shrink-0" />
+              <div>
+                <div className="text-[11px] font-semibold text-slate-300">
+                  Đang nghỉ giữa hiệp
+                </div>
+                <div className="text-xl font-black font-mono tabular-nums leading-tight">
+                  {formatClock(secondsLeft)}
+                </div>
               </div>
-              <div className="text-xl font-black font-mono tabular-nums leading-tight">
-                {formatClock(secondsLeft)}
-              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => addRestSeconds(-15)}
+                className="h-9 px-2.5 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-bold text-white transition-colors cursor-pointer"
+              >
+                -15s
+              </button>
+              <button
+                type="button"
+                onClick={() => addRestSeconds(15)}
+                className="h-9 px-2.5 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-bold text-white transition-colors cursor-pointer"
+              >
+                +15s
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  restEndAtRef.current = null;
+                  setIsRunning(false);
+                  setSecondsLeft(exercise.restSeconds);
+                }}
+                aria-label="Đặt lại đồng hồ nghỉ"
+                className="h-9 px-3 rounded-xl bg-[#F05A28] hover:bg-orange-600 text-xs font-bold text-white flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <RotateCcw size={13} />
+                <span>Bỏ qua</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => addRestSeconds(15)}
-              className="h-9 px-3 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-bold text-white transition-colors cursor-pointer"
-            >
-              +15s
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                restEndAtRef.current = null;
-                setIsRunning(false);
-                setSecondsLeft(exercise.restSeconds);
-              }}
-              aria-label="Đặt lại đồng hồ nghỉ"
-              className="h-9 px-3 rounded-xl bg-[#F05A28] hover:bg-orange-600 text-xs font-bold text-white flex items-center gap-1 transition-colors cursor-pointer"
-            >
-              <RotateCcw size={13} />
-              <span>Bỏ qua</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
+            <span className="text-[11px] text-slate-300 mr-1">Đặt nhanh:</span>
+            {[45, 60, 90, 120, 180].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => startCountdown(sec)}
+                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-100 transition-colors cursor-pointer"
+              >
+                {sec}s
+              </button>
+            ))}
           </div>
         </div>
       )}

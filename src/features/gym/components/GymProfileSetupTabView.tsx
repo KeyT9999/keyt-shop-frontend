@@ -1,13 +1,19 @@
 import {
   Calendar,
   Check,
+  Disc,
+  Download,
+  Gauge,
   ListChecks,
   Ruler,
+  Settings2,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Target,
   Zap,
 } from 'lucide-react';
+import { IS_GYM_PRO_V3_ENABLED } from '../../../config/features';
 import type {
   GymCycleTrackingState,
   GymExperienceLevel,
@@ -17,7 +23,10 @@ import type {
   GymManualPhaseOverride,
   GymPrimaryGoal,
   GymSymptomCode,
+  GymUserPreferences,
 } from '../types/gym';
+import { createDefaultGymPreferences } from '../utils/gymStateUtils';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 import {
   GYM_PRIMARY_GOAL_META,
   GYM_SYMPTOM_META,
@@ -51,24 +60,42 @@ interface GymProfileSetupTabViewProps {
   gender: GymGenderMode;
   draftProfile: GymFemaleBodyProfile;
   draftCycle: GymCycleTrackingState;
+  gymPreferences?: GymUserPreferences;
   onUpdateProfileLive: (patch: Partial<GymFemaleBodyProfile>) => void;
   onUpdateCycleLive: (patch: Partial<GymCycleTrackingState>) => void;
+  onUpdatePreferences?: (patch: Partial<GymUserPreferences>) => void;
   onToggleSymptom: (code: GymSymptomCode) => void;
   onSubmitForm: (e: React.FormEvent) => void;
   onOpenCustomizerModal?: () => void;
 }
 
+const STANDARD_PLATE_OPTIONS = [25, 20, 15, 10, 5, 2.5, 1.25];
+
 export default function GymProfileSetupTabView({
   gender,
   draftProfile,
   draftCycle,
+  gymPreferences,
   onUpdateProfileLive,
   onUpdateCycleLive,
+  onUpdatePreferences,
   onToggleSymptom,
   onSubmitForm,
   onOpenCustomizerModal,
 }: GymProfileSetupTabViewProps) {
   const isMale = gender === 'male';
+  const prefs = gymPreferences ?? createDefaultGymPreferences();
+  const { canInstall, isInstalling, statusMessage: pwaStatus, triggerInstall } = usePwaInstall();
+
+  const handleTogglePlate = (plateKg: number) => {
+    if (!onUpdatePreferences) return;
+    const exists = prefs.availablePlatesKg.includes(plateKg);
+    const next = exists
+      ? prefs.availablePlatesKg.filter((v) => v !== plateKg)
+      : [...prefs.availablePlatesKg, plateKg].sort((a, b) => b - a);
+    if (next.length === 0) return;
+    onUpdatePreferences({ availablePlatesKg: next });
+  };
 
   return (
     <form onSubmit={onSubmitForm} className="space-y-4">
@@ -666,6 +693,209 @@ export default function GymProfileSetupTabView({
           </button>
         </div>
       </div>
+
+      {/* 3. Advanced Training Engine, Plate Inventory & PWA Install Settings */}
+      {IS_GYM_PRO_V3_ENABLED && onUpdatePreferences && (
+        <div className="rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <Settings2 size={17} className="text-[#F05A28]" aria-hidden="true" />
+                <span>Cài đặt Phòng Tập &amp; Engine Tăng Tiến</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Tùy chỉnh thang đo RIR/RPE, luật tăng tạ Double Progression và bộ bánh tạ thực tế tại phòng
+              </p>
+            </div>
+
+            {canInstall && (
+              <button
+                type="button"
+                aria-disabled={isInstalling ? 'true' : undefined}
+                onClick={() => void triggerInstall()}
+                className="px-3.5 py-2 rounded-xl bg-[#1E293B] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Smartphone size={14} aria-hidden="true" />
+                <span>Cài ra màn hình chính</span>
+              </button>
+            )}
+          </div>
+
+          {pwaStatus && (
+            <p role="status" className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              {pwaStatus}
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {/* Effort Scale */}
+            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+              <div className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                <Gauge size={14} className="text-[#F05A28]" aria-hidden="true" />
+                <span>Thang chấm độ nặng hiệp</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'rir', label: 'RIR (0–4)' },
+                    { id: 'rpe', label: 'RPE (6–10)' },
+                    { id: 'off', label: 'Tắt' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdatePreferences({ effortScale: opt.id })}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                      prefs.effortScale === opt.id
+                        ? 'bg-[#1E293B] text-white border-[#1E293B]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Progression Mode */}
+            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+              <div className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                <Download size={14} className="text-[#F05A28] rotate-180" aria-hidden="true" />
+                <span>Luật gợi ý tăng tạ</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {(
+                  [
+                    { id: 'double', label: 'Double Prog' },
+                    { id: 'linear', label: 'Tuyến tính' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdatePreferences({ progressionMode: opt.id })}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                      prefs.progressionMode === opt.id
+                        ? 'bg-[#F05A28] text-white border-[#F05A28]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Schedule Mode */}
+            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+              <div className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                <Calendar size={14} className="text-[#F05A28]" aria-hidden="true" />
+                <span>Kiểu lịch tập</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {(
+                  [
+                    { id: 'rotation', label: 'Xoay vòng A-B-C' },
+                    { id: 'weekday', label: 'Theo thứ' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdatePreferences({ scheduleMode: opt.id })}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                      prefs.scheduleMode === opt.id
+                        ? 'bg-[#1E293B] text-white border-[#1E293B]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Custom Bar & Plate Inventory */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                <Disc size={14} className="text-[#F05A28]" aria-hidden="true" />
+                <span>Cấu hình thanh đòn &amp; bánh tạ phòng tập</span>
+              </div>
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="text-slate-600 font-semibold">Thanh đòn:</span>
+                {[20, 15, 10].map((barKg) => (
+                  <button
+                    key={barKg}
+                    type="button"
+                    onClick={() => onUpdatePreferences({ barWeightKg: barKg })}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                      prefs.barWeightKg === barKg
+                        ? 'bg-[#1E293B] text-white border-[#1E293B]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {barKg}kg
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-semibold text-slate-500 mr-1">Bánh tạ sẵn có:</span>
+              {STANDARD_PLATE_OPTIONS.map((plateKg) => {
+                const active = prefs.availablePlatesKg.includes(plateKg);
+                return (
+                  <button
+                    key={plateKg}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleTogglePlate(plateKg)}
+                    className={`px-2.5 py-1 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-orange-50 border-[#F05A28] text-[#F05A28]'
+                        : 'bg-white border-slate-200 text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {plateKg}kg
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Floor UX Toggles */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { key: 'warmupRampEnabled', label: 'Tự tạo hiệp làm nóng theo mức tạ' },
+                { key: 'restFlashEnabled', label: 'Nháy màn hình khi hết giờ nghỉ' },
+                { key: 'autoWakeLock', label: 'Tự động giữ sáng màn hình lúc tập' },
+              ] as const
+            ).map((toggle) => {
+              const active = prefs[toggle.key];
+              return (
+                <button
+                  key={toggle.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onUpdatePreferences({ [toggle.key]: !active })}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Check size={13} aria-hidden="true" />
+                  <span>{toggle.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </form>
   );
 }

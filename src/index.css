@@ -59,3 +59,13 @@ body {
 .animate-wiggle {
     animation: wiggle 0.25s ease-in-out;
 }
+
+/* Prevent underlying page scrolling when native modal dialogs are open */
+dialog:modal {
+    overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+}

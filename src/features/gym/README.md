@@ -1,15 +1,18 @@
-# KeyT Gym 3D Coach — Female Dark Neon Edition (`src/features/gym`)
+# KeyT Gym 3D Coach — Pro v3 (`src/features/gym`)
 
-Module huấn luyện viên phòng gym cá nhân trên `taphoakeyt.com/gym` với thiết kế **Dark Charcoal & Neon Pink (`#111114` · `#FF5C8A` · `#F7F7F7`)**, khớp 1:1 toàn bộ dàn máy **BRTW & Impulse** tại phòng tập thực tế và tích hợp trọn bộ tính năng chuyên biệt cho **nữ tập gym** + **AI Coach cá nhân hóa**.
+Module huấn luyện viên phòng gym cá nhân hóa trên `taphoakeyt.com/gym` (`/gym/nam` & `/gym/nu`), khớp 1:1 dàn máy **BRTW & Impulse** thực tế, tích hợp mô hình 3D, bản đồ cơ 2D, Double Progression, RIR/RPE, AI Coach biết hành động, đồng bộ đa thiết bị 409-retry và PWA ngoại tuyến.
 
-## Kiến trúc Component, 3D Engine & Female Fitness Intelligence
-- `components/GymNeonHeroDashboard.tsx`: Bảng điều khiển **Progress / WORKOUT** nền đen than `#111114` điểm nhấn hồng neon `#FF5C8A`, dải 7 ngày viên nang, khối Hero vận động viên nữ kèm thanh tiến độ dọc đa sắc và 3 thẻ Pillar (`Technique`, `Cycle Sync`, `AI Coach`).
-- `components/FemaleCycleAndProfileModal.tsx`: Quản lý chỉ số cơ thể nữ (chiều cao, cân nặng, BMI, vòng eo V2, vòng mông V3, mục tiêu *Độ mông đào không to đùi*, *Bảo vệ lưng dưới/khớp gối*) và theo dõi 4 pha chu kỳ kinh nguyệt (*Kỳ Dâu, Nang trứng, Rụng trứng, Hoàng thể*) + triệu chứng hàng ngày.
-- `components/GymExerciseSubstituteModal.tsx`: Đổi bài tập thông minh 0đ (`rankExerciseSubstitutes`) khi máy đang bận, bài tập gây mỏi lưng/khớp, hoặc người dùng muốn ưu tiên cô lập cơ mông hạn chế đùi trước.
-- `components/GymAiCoachDrawer.tsx`: Khung chat **KeyT Neon AI Coach** kết nối đa luồng (`DeepSeek` → `SiliconFlow` → `xKiro` + Smart Fallback) tự động nạp toàn bộ hồ sơ cơ thể, số đo, pha chu kỳ và lịch tập của người dùng để giải đáp mọi câu hỏi.
-- `components/GymSelectorCockpit.tsx`: Thanh điều khiển gọn 2 hàng gồm **Dropdown chọn Ngày tập** và **Dropdown chọn Bài tập** kèm nút `Trước` / `Tiếp` / `Đánh dấu xong` / `Đổi bài`.
-- `components/GymMannequin3DViewer.tsx`: Mô hình vận động viên 3D xoay 360° (Three.js), tô sáng nhóm cơ chính và cơ phụ, hỗ trợ nhịp thở và nạp `.glb` tùy chọn từ Blender.
-- `components/RealGymMachineView.tsx`: Tab **Máy thật** hiển thị ảnh chụp thực tế máy tập ngay tại phòng gym (`/images/gym-machines/*.webp`).
-- `components/ExerciseReferenceDualView.tsx`: Khung đối chiếu 2 ảnh thực tế (Tư thế Bắt đầu & Đỉnh co cơ).
-- `components/GymInlineMetricsTools.tsx`: Thanh ngang gọn kết hợp `Hiệp × Lần`, đồng hồ nghỉ đếm ngược 1 chạm, gợi ý mức tạ theo chu kỳ (`Deload` / `Progression`) và nút tăng/giảm `±2.5kg` + ghi chú nấc ghế.
-- `utils/gymCycleAndProgressionUtils.ts` & `utils/gymExerciseSubstitutionUtils.ts`: Các hàm Pure TypeScript tính toán chu kỳ kinh nguyệt, hệ số Deload ngày đèn đỏ, gợi ý tăng/giảm tạ, ước tính Calo/Phút tập và chấm điểm bài tập thay thế.
+- **Kill Switch (`src/config/features.ts`)**: `IS_GYM_COACH_ENABLED` (`VITE_ENABLE_GYM_COACH`) và `IS_GYM_PRO_V3_ENABLED` (`VITE_ENABLE_GYM_PRO_V3`).
+
+## Kiến trúc Component & Engine chính
+- `components/GymGenderAdvisorPanel.tsx`: Shell 4 tab mobile-first (*Tập Hôm Nay · Thực Đơn · Tiến Độ · Hồ Sơ*), tích hợp Mini Body Map, Live Session Volume, Banner ngoại tuyến & nút đồng bộ lại.
+- `components/GymInlineMetricsTools.tsx`: Bảng tích từng hiệp kiểu Hevy/Strong, chấm **RIR (0–4) / RPE (6–10)** 1 chạm, đổi loại hiệp (`Bình thường · Drop set · Superset`), thêm/xóa hiệp kèm Hoàn tác (Undo), đồng hồ nghỉ tự nháy màn hình + rung + âm báo + preset nhanh, Plate Calculator tùy biến theo thanh đòn & bánh tạ phòng tập, và Auto Wake Lock.
+- `components/GymMuscleHeatmapCard.tsx`: Bản đồ cơ 2D mặt trước/sau 3 chế độ (**Phục hồi 24–72h · Volume 7 ngày · Nhóm cơ bỏ quên**) + `GymMiniBodyMap`.
+- `components/GymProgressChartsSection.tsx`: Nhiệt độ chuyên cần 16 tuần (Activity Heatmap), biểu đồ đường sức mạnh **1RM theo bài** và xu hướng cân nặng.
+- `components/GymDataBackupCard.tsx`: Xuất sao lưu JSON, xuất bảng tính CSV (UTF-8 BOM cho Excel), và nhập dữ liệu từ **KeyT JSON / Strong CSV / Hevy CSV** kèm hộp thoại xem trước (`<dialog>`).
+- `components/GymProgressHistoryModal.tsx`: Tổng hợp PR/1RM, biểu đồ, lịch sử buổi tập kèm chỉnh sửa & xóa buổi tập (`<dialog>` native, tự tính lại Streak & đồng bộ tombstone).
+- `components/GymAiCoachDrawer.tsx`: AI Coach đa luồng (DeepSeek/SiliconFlow/xKiro + fallback) nhận thêm dữ liệu phục hồi cơ & RIR, trả về **Action Cards có cấu trúc** để người dùng duyệt trước khi áp dụng (chỉnh tạ, đổi máy an toàn, deload, cập nhật lịch).
+- `components/GymProfileSetupTabView.tsx`: Hồ sơ Nam/Nữ, theo dõi chu kỳ kinh nguyệt, cài đặt Engine tăng tiến, cấu hình thanh đòn/bánh tạ phòng gym và nút cài đặt PWA (`usePwaInstall`).
+- `hooks/useGymCoachState.ts`: State cục bộ + đồng bộ Cloud có phát hiện xung đột `409 SYNC_CONFLICT`, merge từng field theo timestamp + tombstone xóa buổi tập, và tự đồng bộ khi có mạng trở lại.
+- `utils/gymCycleAndProgressionUtils.ts`: Double Progression thực tế, Warm-up Ramp đa bước, RIR/RPE, Epley 1RM, Plate Calculator tùy biến và Readiness/Chu kỳ.
+- `utils/gymMuscleAnalytics.ts` & `utils/gymDataPortability.ts`: Thuật toán phục hồi cơ 24–72h và bộ chuyển đổi JSON/Strong/Hevy CSV thuần TypeScript.

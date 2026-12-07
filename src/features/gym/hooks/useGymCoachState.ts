@@ -9,8 +9,10 @@ import type {
   GymFemaleBodyProfile,
   GymGenderMode,
   GymRestrictionKind,
+  GymSessionExerciseRecord,
   GymSetDetailItem,
   GymSplitDayConfig,
+  GymUserPreferences,
   GymWorkoutHistoryEntry,
   GymWorkoutSummary,
 } from '../types/gym';
@@ -18,14 +20,17 @@ import { GYM_EXERCISE_MAP } from '../data/defaultGymCatalog';
 import { sharesGymStation } from '../utils/gymExerciseSubstitutionUtils';
 import { mergeWorkoutSetDrafts, selectWorkoutSetDrafts } from '../utils/gymWorkoutProgress';
 import { computeEstimated1RM } from '../utils/gymCycleAndProgressionUtils';
+import type { GymImportPreviewResult } from '../utils/gymDataPortability';
 import {
   advanceToNextGymSplitDay,
   cloneDefaultSplitDays,
   computeSmartWorkoutStreak,
+  createDefaultGymPreferences,
   createInitialGymState,
   getTodayLocalDateKey,
   mergeGymClientAndServerState,
   normalizeDailySessionRollover,
+  recomputeStreakFromHistory,
   serializeGymStateForServer,
 } from '../utils/gymStateUtils';
 
@@ -62,21 +67,83 @@ export function useGymCoachState(token: string | null) {
   const [cloudStatus, setCloudStatus] = useState<Exclude<GymCloudSyncStatus, 'local-only'>>(
     'syncing'
   );
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
 
   const debounceRef = useRef<number | null>(null);
   const hydratedTokenRef = useRef<string | null>(null);
   const latestStateRef = useRef<GymClientPersistedState>(state);
 
+  const pushToCloudWithConflictRetry = useCallback(
+    async (authToken: string, stateToPush: GymClientPersistedState) => {
+      const result = await gymSyncService.saveProfile(
+        authToken,
+        serializeGymStateForServer(stateToPush)
+      );
+
+      if (result.conflict) {
+        // Multi-device 409 Conflict Retry: field-by-field merge with latest server doc & retry once
+        const merged = mergeGymClientAndServerState(
+          latestStateRef.current,
+          result.serverProfile,
+          getTodayLocalDateKey()
+        );
+        const bumped: GymClientPersistedState = {
+          ...merged,
+          syncRevision: result.serverProfile.syncRevision ?? merged.syncRevision,
+          clientUpdatedAt: Math.max(Date.now(), (merged.clientUpdatedAt || 0) + 1),
+        };
+        latestStateRef.current = bumped;
+        writePersistedLocalState(bumped);
+        setState(bumped);
+
+        const retryResult = await gymSyncService.saveProfile(
+          authToken,
+          serializeGymStateForServer(bumped)
+        );
+        if (!retryResult.conflict && retryResult.data?.syncRevision) {
+          const syncedState = {
+            ...latestStateRef.current,
+            syncRevision: retryResult.data.syncRevision,
+          };
+          latestStateRef.current = syncedState;
+          writePersistedLocalState(syncedState);
+          setState(syncedState);
+        }
+        return;
+      }
+
+      if (result.data?.syncRevision && result.data.syncRevision !== latestStateRef.current.syncRevision) {
+        const syncedState = {
+          ...latestStateRef.current,
+          syncRevision: result.data.syncRevision,
+        };
+        latestStateRef.current = syncedState;
+        writePersistedLocalState(syncedState);
+        setState(syncedState);
+      }
+    },
+    []
+  );
+
   const scheduleCloudSave = useCallback(
-    (nextState: GymClientPersistedState) => {
+    (_nextState?: GymClientPersistedState) => {
       if (!token) return;
+      if (_nextState) {
+        latestStateRef.current = _nextState;
+      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setCloudStatus('offline-saved');
+        return;
+      }
       setCloudStatus('syncing');
       if (debounceRef.current) {
         window.clearTimeout(debounceRef.current);
       }
       debounceRef.current = window.setTimeout(async () => {
         try {
-          await gymSyncService.saveProfile(token, serializeGymStateForServer(nextState));
+          await pushToCloudWithConflictRetry(token, latestStateRef.current);
           setCloudStatus('synced');
         } catch (err) {
           console.warn('⚠️ [GymCoach] Cloud sync deferred (kept in localStorage):', err);
@@ -84,8 +151,34 @@ export function useGymCoachState(token: string | null) {
         }
       }, 1000);
     },
-    [token]
+    [token, pushToCloudWithConflictRetry]
   );
+
+  const retryCloudSync = useCallback(() => {
+    if (!token) return;
+    scheduleCloudSave(latestStateRef.current);
+  }, [token, scheduleCloudSave]);
+
+  // Network online/offline listeners: never lose edits offline, auto-flush on reconnect
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (token) {
+        scheduleCloudSave(latestStateRef.current);
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      if (token) setCloudStatus('offline-saved');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [token, scheduleCloudSave]);
 
   // Initial pull & merge when user logs in
   useEffect(() => {
@@ -112,7 +205,7 @@ export function useGymCoachState(token: string | null) {
         setState(merged);
 
         if (!remote || (merged.clientUpdatedAt || 0) > (remote.clientUpdatedAt || 0)) {
-          await gymSyncService.saveProfile(token, serializeGymStateForServer(merged));
+          await pushToCloudWithConflictRetry(token, merged);
         }
         if (!cancelled) setCloudStatus('synced');
       })
@@ -124,7 +217,7 @@ export function useGymCoachState(token: string | null) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, pushToCloudWithConflictRetry]);
 
   useEffect(() => {
     return () => {
@@ -449,6 +542,66 @@ export function useGymCoachState(token: string | null) {
       const now = Math.max(Date.now(), (prev.clientUpdatedAt || 0) + 1);
       const isComplete = params.status === 'completed';
       const nextDayId = isComplete ? params.nextDayId : params.dayId;
+      const sessionExercisesSnapshot: GymSessionExerciseRecord[] =
+        params.exercises && params.exercises.length > 0
+          ? params.exercises
+          : drafts
+              .map((draft) => {
+                const doneSets = draft.sets.filter((s) => s.completed);
+                const workingDone = doneSets.filter((s) => !s.isWarmup && s.setType !== 'warmup');
+                const vol = workingDone.reduce((sum, s) => sum + s.weightKg * s.reps, 0);
+                return {
+                  exerciseId: draft.exerciseId,
+                  vietnameseName: GYM_EXERCISE_MAP[draft.exerciseId]?.vietnameseName,
+                  sets: doneSets,
+                  volumeKg: Number(vol.toFixed(2)),
+                };
+              })
+              .filter((rec) => rec.sets.length > 0);
+
+      // Update per-exercise Double Progression snapshot (lastSessionSets, stalledSessionsCount, oneRmHistory)
+      const nextExerciseLogs: Record<string, GymExerciseUserLog> = { ...prev.exerciseLogs };
+      for (const rec of sessionExercisesSnapshot) {
+        const workingSets = rec.sets.filter((s) => s.completed && !s.isWarmup && s.setType !== 'warmup');
+        if (workingSets.length === 0) continue;
+        const existingLog = nextExerciseLogs[rec.exerciseId];
+        const prevWorking = (existingLog?.lastSessionSets || []).filter((s) => s.completed && !s.isWarmup);
+        const prevBestVol = prevWorking.reduce((sum, s) => sum + s.weightKg * s.reps, 0);
+        const currVol = workingSets.reduce((sum, s) => sum + s.weightKg * s.reps, 0);
+        const improved = prevWorking.length === 0 || currVol > prevBestVol;
+
+        let bestW = 0;
+        let best1Rm = 0;
+        let bestReps = 10;
+        for (const s of workingSets) {
+          if (s.weightKg > bestW) bestW = s.weightKg;
+          const e1 = computeEstimated1RM(s.weightKg, s.reps || 10);
+          if (e1 > best1Rm) {
+            best1Rm = e1;
+            bestReps = s.reps || 10;
+          }
+        }
+
+        const existingHistory = (existingLog?.oneRmHistory || []).filter((p) => p.dateKey !== todayKey);
+        const nextOneRmHistory =
+          best1Rm > 0
+            ? [
+                ...existingHistory,
+                { dateKey: todayKey, est1RM: best1Rm, weightKg: bestW, reps: bestReps },
+              ].slice(-20)
+            : existingLog?.oneRmHistory || [];
+
+        if (existingLog) {
+          nextExerciseLogs[rec.exerciseId] = {
+            ...existingLog,
+            lastSessionSets: workingSets,
+            stalledSessionsCount: improved ? 0 : Math.min(10, (existingLog.stalledSessionsCount || 0) + 1),
+            oneRmHistory: nextOneRmHistory,
+            updatedAtMs: now,
+          };
+        }
+      }
+
       const entry: GymWorkoutHistoryEntry = {
         id: 'wh_' + todayKey + '_' + params.gender + '_' + now,
         dateKey: todayKey,
@@ -463,10 +616,13 @@ export function useGymCoachState(token: string | null) {
         caloriesBurned: isComplete ? Math.round(params.caloriesBurned) : 0,
         prCount: params.prHighlights.length,
         prHighlights: params.prHighlights.slice(0, 10),
+        exercises: sessionExercisesSnapshot,
+        notes: params.notes,
+        updatedAtMs: now,
         createdAtMs: now,
       };
 
-      const workoutHistory = [entry, ...(prev.workoutHistory || [])].slice(0, 60);
+      const workoutHistory = [entry, ...(prev.workoutHistory || [])].slice(0, 90);
       const nextState: GymClientPersistedState = {
         ...prev,
         activeDayId: nextDayId,
@@ -478,6 +634,7 @@ export function useGymCoachState(token: string | null) {
           ? computeSmartWorkoutStreak(prev.workoutStreak, prev.lastCompletedSessionDate, todayKey)
           : prev.workoutStreak,
         lastCompletedSessionDate: isComplete ? todayKey : prev.lastCompletedSessionDate,
+        exerciseLogs: nextExerciseLogs,
         workoutHistory,
         workoutSetDrafts: mergeWorkoutSetDrafts(prev.workoutSetDrafts, [], workoutHistory, todayKey),
         clientUpdatedAt: now,
@@ -541,11 +698,146 @@ export function useGymCoachState(token: string | null) {
     }));
   }, [commitUpdate]);
 
+  const saveGymPreferences = useCallback(
+    (patch: Partial<GymUserPreferences>) => {
+      const now = Date.now();
+      commitUpdate((prev) => ({
+        ...prev,
+        clientUpdatedAt: now,
+        gymPreferences: {
+          ...createDefaultGymPreferences(),
+          ...(prev.gymPreferences || {}),
+          ...patch,
+          updatedAtMs: now,
+        },
+      }));
+    },
+    [commitUpdate]
+  );
+
+  const updateWorkoutSession = useCallback(
+    (
+      sessionId: string,
+      patch: {
+        dayTitle?: string;
+        dateKey?: string;
+        durationMinutes?: number;
+        totalVolumeKg?: number;
+        notes?: string;
+      }
+    ) => {
+      const now = Date.now();
+      commitUpdate((prev) => {
+        const nextHistory = (prev.workoutHistory || []).map((item) =>
+          item.id === sessionId
+            ? {
+                ...item,
+                ...patch,
+                updatedAtMs: now,
+              }
+            : item
+        );
+        const { workoutStreak, lastCompletedSessionDate } = recomputeStreakFromHistory(nextHistory);
+        return {
+          ...prev,
+          workoutHistory: nextHistory,
+          workoutStreak,
+          lastCompletedSessionDate,
+          clientUpdatedAt: now,
+        };
+      });
+      if (token) {
+        void gymSyncService.updateSession(token, sessionId, patch).catch(() => undefined);
+      }
+    },
+    [commitUpdate, token]
+  );
+
+  const deleteWorkoutSession = useCallback(
+    (sessionId: string) => {
+      const now = Date.now();
+      commitUpdate((prev) => {
+        const nextHistory = (prev.workoutHistory || []).filter((item) => item.id !== sessionId);
+        const nextDeleted = Array.from(
+          new Set([...(prev.deletedWorkoutIds || []), sessionId])
+        ).slice(-90);
+        const { workoutStreak, lastCompletedSessionDate } = recomputeStreakFromHistory(nextHistory);
+        return {
+          ...prev,
+          workoutHistory: nextHistory,
+          deletedWorkoutIds: nextDeleted,
+          workoutStreak,
+          lastCompletedSessionDate,
+          clientUpdatedAt: now,
+        };
+      });
+      if (token) {
+        void gymSyncService.deleteSession(token, sessionId).catch(() => undefined);
+      }
+    },
+    [commitUpdate, token]
+  );
+
+  const importGymData = useCallback(
+    (preview: GymImportPreviewResult) => {
+      const now = Date.now();
+      commitUpdate((prev) => {
+        const mergedLogs: Record<string, GymExerciseUserLog> = { ...prev.exerciseLogs };
+        for (const [exId, importedLog] of Object.entries(preview.exerciseLogsPatch || {})) {
+          const cur = mergedLogs[exId];
+          const bestPr = Math.max(cur?.personalRecordKg || 0, importedLog.personalRecordKg || 0);
+          const best1Rm = Math.max(cur?.estimated1RM || 0, importedLog.estimated1RM || 0);
+          const combined1RmHistory = [
+            ...(cur?.oneRmHistory || []),
+            ...(importedLog.oneRmHistory || []),
+          ]
+            .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
+            .slice(-20);
+
+          mergedLogs[exId] = {
+            ...(cur || importedLog),
+            ...(importedLog.updatedAtMs > (cur?.updatedAtMs || 0) ? importedLog : {}),
+            personalRecordKg: bestPr,
+            estimated1RM: best1Rm,
+            oneRmHistory: combined1RmHistory,
+            updatedAtMs: Math.max(cur?.updatedAtMs || 0, importedLog.updatedAtMs || now),
+          };
+        }
+
+        const existingMap = new Map<string, GymWorkoutHistoryEntry>();
+        for (const item of [...(prev.workoutHistory || []), ...(preview.sessions || [])]) {
+          if (!item?.id) continue;
+          existingMap.set(item.id, item);
+        }
+        const mergedHistory = Array.from(existingMap.values())
+          .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0))
+          .slice(0, 90);
+        const { workoutStreak, lastCompletedSessionDate } = recomputeStreakFromHistory(mergedHistory);
+
+        return {
+          ...prev,
+          ...(preview.fullState?.userProfile ? { userProfile: preview.fullState.userProfile } : {}),
+          ...(preview.fullState?.gymPreferences
+            ? { gymPreferences: preview.fullState.gymPreferences }
+            : {}),
+          exerciseLogs: mergedLogs,
+          workoutHistory: mergedHistory,
+          workoutStreak: Math.max(prev.workoutStreak, workoutStreak),
+          lastCompletedSessionDate: lastCompletedSessionDate || prev.lastCompletedSessionDate,
+          clientUpdatedAt: now,
+        };
+      });
+    },
+    [commitUpdate]
+  );
+
   const syncStatus: GymCloudSyncStatus = token ? cloudStatus : 'local-only';
 
   return {
     state,
     syncStatus,
+    isOnline,
+    retryCloudSync,
     selectDay,
     toggleExerciseDone,
     completeDayAndAdvance,
@@ -553,6 +845,10 @@ export function useGymCoachState(token: string | null) {
     saveExerciseLog,
     saveCustomSplitDays,
     saveUserProfile,
+    saveGymPreferences,
+    updateWorkoutSession,
+    deleteWorkoutSession,
+    importGymData,
     addWaterIntakeMl,
     saveCycleTracking,
     replaceExerciseInActiveDay,

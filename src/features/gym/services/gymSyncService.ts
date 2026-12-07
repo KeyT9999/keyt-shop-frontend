@@ -1,10 +1,12 @@
 import type {
   GymAiChatMessage,
+  GymAiCoachAction,
   GymCycleTrackingState,
   GymExerciseUserLog,
   GymFemaleBodyProfile,
   GymGenderMode,
   GymServerProfilePayload,
+  GymSessionExerciseRecord,
   GymWorkoutHistoryEntry,
   GymWorkoutStatus,
 } from '../types/gym';
@@ -24,18 +26,27 @@ export interface GymAiUserSnapshot {
   resolvedCyclePhase: string;
   activeDayTitle: string;
   currentExerciseName: string;
+  currentExerciseId?: string;
+  currentExerciseWeightKg?: number;
   workoutStreak: number;
   customDaysSummary: string[];
   exerciseLogsSummary: string[];
   prSummary?: string[];
   recentWorkoutSummary?: string;
+  muscleRecoverySummary?: string;
+  recentRirSummary?: string;
 }
 
 export interface GymAiCoachResponse {
   reply: string;
+  actions?: GymAiCoachAction[];
   provider: string;
   model: string;
 }
+
+export type GymSaveProfileResult =
+  | { conflict: false; data: GymServerProfilePayload | null }
+  | { conflict: true; serverProfile: GymServerProfilePayload };
 
 export interface CompleteSessionRequestPayload {
   id?: string;
@@ -53,6 +64,8 @@ export interface CompleteSessionRequestPayload {
   caloriesBurned: number;
   prCount: number;
   prHighlights: string[];
+  exercises?: GymSessionExerciseRecord[];
+  notes?: string;
   exerciseLogs: GymExerciseUserLog[];
 }
 
@@ -83,7 +96,7 @@ export const gymSyncService = {
   async saveProfile(
     token: string,
     payload: Omit<GymServerProfilePayload, 'updatedAt'>
-  ): Promise<GymServerProfilePayload | null> {
+  ): Promise<GymSaveProfileResult> {
     const res = await fetch(`${API_BASE_URL}/gym/profile`, {
       method: 'PUT',
       headers: {
@@ -93,8 +106,63 @@ export const gymSyncService = {
       body: JSON.stringify(payload),
     });
 
+    if (res.status === 409) {
+      const conflictBody = (await res.json()) as ApiEnvelope<GymServerProfilePayload>;
+      if (conflictBody?.data) {
+        return { conflict: true, serverProfile: conflictBody.data };
+      }
+    }
+
     if (!res.ok) {
       throw new Error(`Không thể đồng bộ lịch tập lên máy chủ (${res.status}).`);
+    }
+
+    const body = (await res.json()) as ApiEnvelope<GymServerProfilePayload | null>;
+    return { conflict: false, data: body.data ?? null };
+  },
+
+  async updateSession(
+    token: string,
+    sessionId: string,
+    patch: {
+      dayTitle?: string;
+      dateKey?: string;
+      durationMinutes?: number;
+      totalVolumeKg?: number;
+      notes?: string;
+    }
+  ): Promise<GymServerProfilePayload | null> {
+    const res = await fetch(`${API_BASE_URL}/gym/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(patch),
+    });
+
+    if (!res.ok) {
+      throw new Error(`Không thể cập nhật buổi tập (${res.status}).`);
+    }
+
+    const body = (await res.json()) as ApiEnvelope<GymServerProfilePayload | null>;
+    return body.data ?? null;
+  },
+
+  async deleteSession(
+    token: string,
+    sessionId: string
+  ): Promise<GymServerProfilePayload | null> {
+    const res = await fetch(`${API_BASE_URL}/gym/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    if (!res.ok) {
+      throw new Error(`Không thể xóa buổi tập (${res.status}).`);
     }
 
     const body = (await res.json()) as ApiEnvelope<GymServerProfilePayload | null>;

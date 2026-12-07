@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   Loader2,
   MessageCircle,
   Send,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
+import { IS_GYM_PRO_V3_ENABLED } from '../../../config/features';
 import { GYM_EXERCISE_MAP } from '../data/defaultGymCatalog';
 import {
   gymSyncService,
@@ -13,6 +16,7 @@ import {
 } from '../services/gymSyncService';
 import type {
   GymAiChatMessage,
+  GymAiCoachAction,
   GymCycleTrackingState,
   GymExerciseDefinition,
   GymExerciseUserLog,
@@ -26,6 +30,7 @@ import {
   type ResolvedCycleStatus,
 } from '../utils/gymCycleAndProgressionUtils';
 import { generateGenderWorkoutAndNutritionPlan } from '../utils/gymGenderAdvisorUtils';
+import { computeMuscleAnalytics } from '../utils/gymMuscleAnalytics';
 
 import { getWorkoutUiHelp } from '../utils/gymCoachUiHelp';
 
@@ -80,6 +85,7 @@ interface GymAiCoachDrawerProps {
   onAppendMessages: (messages: GymAiChatMessage[]) => void;
   onClearHistory: () => void;
   onApplyPresetDays?: (days: GymSplitDayConfig[]) => void;
+  onApplyCoachAction?: (action: GymAiCoachAction) => boolean;
   onOpenProfileModal?: () => void;
 }
 
@@ -142,6 +148,7 @@ export default function GymAiCoachDrawer({
   cycleTracking,
   cycleStatus,
   currentExercise,
+  customDays,
   exerciseLogs,
   workoutHistory = [],
   workoutStreak,
@@ -150,9 +157,11 @@ export default function GymAiCoachDrawer({
   onClose,
   onAppendMessages,
   onClearHistory,
+  onApplyCoachAction,
 }: GymAiCoachDrawerProps) {
   const [input, setInput] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [appliedActionIds, setAppliedActionIds] = useState<Set<string>>(() => new Set());
   const dockRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -236,6 +245,29 @@ export default function GymAiCoachDrawer({
       )
       .join(' | ');
 
+    const muscleSummaryObj = computeMuscleAnalytics({
+      workoutHistory,
+      splitDays: customDays,
+    });
+    const muscleRecoverySummary =
+      muscleSummaryObj.fatiguedRegions.length > 0
+        ? `Đang mỏi/hồi phục: ${muscleSummaryObj.fatiguedRegions
+            .slice(0, 4)
+            .map((r) => `${r.labelVi} (${r.recoveryPercent}%)`)
+            .join(', ')}`
+        : 'Các nhóm cơ chính đều đã hồi phục sẵn sàng tập';
+
+    const recentRirs: number[] = [];
+    for (const log of Object.values(exerciseLogs)) {
+      for (const s of log.lastSessionSets || log.setsDetail || []) {
+        if (typeof s.rir === 'number' && Number.isFinite(s.rir)) recentRirs.push(s.rir);
+      }
+    }
+    const recentRirSummary =
+      recentRirs.length > 0
+        ? `RIR trung bình ${(recentRirs.reduce((a, b) => a + b, 0) / recentRirs.length).toFixed(1)} (từ ${recentRirs.length} hiệp)`
+        : undefined;
+
     return {
       userProfile: {
         ...userProfile,
@@ -245,11 +277,16 @@ export default function GymAiCoachDrawer({
       resolvedCyclePhase: cycleStatus.phase,
       activeDayTitle: livePlan.goalLabelVi,
       currentExerciseName: `${currentExercise.vietnameseName} (${currentExercise.name})`,
+      currentExerciseId: currentExercise.id,
+      currentExerciseWeightKg:
+        exerciseLogs[currentExercise.id]?.weightKg ?? currentExercise.defaultWeightKg,
       workoutStreak,
       customDaysSummary: [...recExercisesSummary, nutritionSummary],
       exerciseLogsSummary,
       prSummary,
       recentWorkoutSummary,
+      muscleRecoverySummary,
+      recentRirSummary,
     };
   };
 
@@ -291,6 +328,7 @@ export default function GymAiCoachDrawer({
         role: 'assistant',
         content: res.reply,
         provider: res.provider,
+        actions: res.actions && res.actions.length > 0 ? res.actions : undefined,
         createdAtMs: Date.now(),
       };
       onAppendMessages([userMsg, assistantMsg]);
@@ -418,10 +456,63 @@ export default function GymAiCoachDrawer({
                 className={`p-3 rounded-2xl leading-relaxed whitespace-pre-line ${
                   msg.role === 'user'
                     ? 'ml-6 bg-[#1E293B] text-white font-semibold'
-                    : 'mr-3 bg-white border border-slate-200 text-slate-800 shadow-2xs'
+                    : 'mr-3 bg-white border border-slate-200 text-slate-800 shadow-2xs space-y-2.5'
                 }`}
               >
                 {msg.role === 'assistant' ? <CoachMessage content={msg.content} /> : msg.content}
+
+                {IS_GYM_PRO_V3_ENABLED &&
+                  msg.role === 'assistant' &&
+                  Array.isArray(msg.actions) &&
+                  msg.actions.length > 0 &&
+                  onApplyCoachAction && (
+                    <div className="pt-2 border-t border-slate-100 space-y-2 whitespace-normal">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                        <Sparkles size={12} className="text-[#F05A28]" aria-hidden="true" />
+                        <span>Đề xuất áp dụng ngay (cần bạn duyệt)</span>
+                      </div>
+                      {msg.actions.map((action) => {
+                        const isApplied =
+                          appliedActionIds.has(action.id) ||
+                          Boolean(msg.appliedActionIds?.includes(action.id));
+                        return (
+                          <div
+                            key={action.id}
+                            className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold text-slate-900">
+                                {action.titleVi}
+                              </div>
+                              {action.reasonVi && (
+                                <div className="text-[11px] text-slate-600 mt-0.5">
+                                  {action.reasonVi}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isApplied}
+                              onClick={() => {
+                                const ok = onApplyCoachAction(action);
+                                if (ok) {
+                                  setAppliedActionIds((prev) => new Set(prev).add(action.id));
+                                }
+                              }}
+                              className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 transition-colors ${
+                                isApplied
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-default'
+                                  : 'bg-[#F05A28] hover:bg-[#d94d1f] text-white cursor-pointer'
+                              }`}
+                            >
+                              {isApplied && <CheckCircle2 size={12} aria-hidden="true" />}
+                              <span>{isApplied ? 'Đã áp dụng' : 'Áp dụng'}</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
               </div>
             ))}
 

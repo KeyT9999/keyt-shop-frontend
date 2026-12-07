@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../context/useAuthContext';
 import FemaleCycleAndProfileModal from '../features/gym/components/FemaleCycleAndProfileModal';
@@ -13,6 +13,7 @@ import {
 } from '../features/gym/data/defaultGymCatalog';
 import { useGymCoachState } from '../features/gym/hooks/useGymCoachState';
 import type {
+  GymAiCoachAction,
   GymExerciseDefinition,
   GymGenderMode,
   GymWorkoutHistoryEntry,
@@ -33,11 +34,17 @@ export default function GymCoachPage({ genderRoute }: GymCoachPageProps = {}) {
   const {
     state,
     syncStatus,
+    isOnline,
+    retryCloudSync,
     selectDay,
     completeGenderWorkoutSession,
     saveExerciseLog,
     saveCustomSplitDays,
     saveUserProfile,
+    saveGymPreferences,
+    updateWorkoutSession,
+    deleteWorkoutSession,
+    importGymData,
     addWaterIntakeMl,
     saveCycleTracking,
     replaceExerciseInActiveDay,
@@ -54,6 +61,12 @@ export default function GymCoachPage({ genderRoute }: GymCoachPageProps = {}) {
   const [celebrationSession, setCelebrationSession] =
     useState<GymWorkoutHistoryEntry | null>(null);
   const [aiCoachOpen, setAiCoachOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (import.meta.env.PROD && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    }
+  }, []);
 
   const activeGender: GymGenderMode = useMemo(() => {
     if (genderRoute) return genderRoute;
@@ -122,6 +135,42 @@ export default function GymCoachPage({ genderRoute }: GymCoachPageProps = {}) {
     activeGender, state.userProfile, state.cycleTracking, currentExercise
   );
 
+  const handleApplyCoachAction = (action: GymAiCoachAction): boolean => {
+    if (action.type === 'adjust_weight' && action.exerciseId && typeof action.weightKg === 'number') {
+      const existing = state.exerciseLogs[action.exerciseId];
+      saveExerciseLog(
+        action.exerciseId,
+        action.weightKg,
+        existing?.repsNote || '',
+        existing?.personalTip || '',
+        { seatPinNote: existing?.seatPinNote }
+      );
+      return true;
+    }
+    if (action.type === 'substitute_exercise' && action.fromExerciseId && action.toExerciseId) {
+      const changed = replaceExerciseInActiveDay(action.fromExerciseId, action.toExerciseId, {
+        gender: activeGender,
+        dayId: activeSessionDay?.id,
+        fallbackDays: effectiveGenderDays,
+      });
+      if (changed) setSelectedExerciseId(action.toExerciseId);
+      return changed;
+    }
+    if (action.type === 'set_deload_mode') {
+      if (activeGender === 'male') {
+        saveUserProfile({ maleEnergyLevel: action.enabled === false ? 4 : 2 });
+      } else {
+        saveCycleTracking({ todayEnergyLevel: action.enabled === false ? 4 : 2 });
+      }
+      return true;
+    }
+    if (action.type === 'apply_recommended_split') {
+      saveCustomSplitDays(personalizedPlan.recommendedSplitDays, activeGender);
+      return true;
+    }
+    return false;
+  };
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 pt-3 sm:pt-5 pb-24 md:pb-12 px-2.5 sm:px-6">
       <div className="max-w-6xl mx-auto">
@@ -132,9 +181,12 @@ export default function GymCoachPage({ genderRoute }: GymCoachPageProps = {}) {
           savedGenderDays={savedGenderDays}
           activeGenderDayId={activeSessionDay?.id}
           syncStatus={syncStatus}
+          isOnline={isOnline}
           workoutStreak={state.workoutStreak}
           userProfile={state.userProfile}
           cycleTracking={state.cycleTracking}
+          gymPreferences={state.gymPreferences}
+          persistedState={state}
           exerciseLogs={state.exerciseLogs}
           workoutHistory={state.workoutHistory}
           bodyMetricsHistory={state.bodyMetricsHistory}
@@ -143,6 +195,8 @@ export default function GymCoachPage({ genderRoute }: GymCoachPageProps = {}) {
           onSelectGenderDay={(dayId) => selectDay(dayId, activeGender)}
           onSaveProfile={saveUserProfile}
           onSaveCycle={saveCycleTracking}
+          onSavePreferences={saveGymPreferences}
+          onRetryCloudSync={retryCloudSync}
           onApplyRecommendedSplit={(days) => {
             saveCustomSplitDays(days, activeGender);
           }}
@@ -164,6 +218,9 @@ export default function GymCoachPage({ genderRoute }: GymCoachPageProps = {}) {
               setProgressOpen(true);
             }
           }}
+          onUpdateWorkoutSession={updateWorkoutSession}
+          onDeleteWorkoutSession={deleteWorkoutSession}
+          onImportData={importGymData}
           onOpenSubstituteModal={() => setSubstituteOpen(true)}
           onOpenCustomizerModal={() => setCustomizerOpen(true)}
           onOpenProgressModal={() => {
@@ -232,8 +289,14 @@ export default function GymCoachPage({ genderRoute }: GymCoachPageProps = {}) {
           userProfile={state.userProfile}
           exerciseLogs={state.exerciseLogs}
           workoutHistory={state.workoutHistory}
+          workoutSetDrafts={state.workoutSetDrafts ?? []}
+          splitDays={effectiveGenderDays}
           bodyMetricsHistory={state.bodyMetricsHistory}
+          persistedState={state}
           celebrationSession={celebrationSession}
+          onUpdateWorkoutSession={updateWorkoutSession}
+          onDeleteWorkoutSession={deleteWorkoutSession}
+          onImportData={importGymData}
           onRecordTodayBodyMetrics={() =>
             saveUserProfile({ gender: activeGender }, true)
           }
@@ -263,6 +326,7 @@ export default function GymCoachPage({ genderRoute }: GymCoachPageProps = {}) {
         onAppendMessages={appendAiChatMessages}
         onClearHistory={clearAiChatHistory}
         onApplyPresetDays={(days) => saveCustomSplitDays(days, activeGender)}
+        onApplyCoachAction={handleApplyCoachAction}
         onOpenProfileModal={() => setCycleProfileOpen(true)}
       />
     </div>

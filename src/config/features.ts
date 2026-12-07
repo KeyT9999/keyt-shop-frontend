@@ -7,6 +7,9 @@ export const IS_ROBOT_3D_ENABLED =
 export const IS_GYM_COACH_ENABLED =
   import.meta.env.VITE_ENABLE_GYM_COACH !== 'false';
 
+export const IS_GYM_PRO_V3_ENABLED =
+  import.meta.env.VITE_ENABLE_GYM_PRO_V3 !== 'false';
+
 export const IS_ZIWEI_ENABLED =
   import.meta.env.VITE_ENABLE_ZIWEI !== 'false';
 

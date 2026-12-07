@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Award,
@@ -6,23 +6,33 @@ import {
   Check,
   Dumbbell,
   Flame,
+  Pencil,
   PlusCircle,
   Scale,
   Sparkles,
+  Trash2,
   TrendingUp,
   Trophy,
   Utensils,
   X,
 } from 'lucide-react';
+import { IS_GYM_PRO_V3_ENABLED } from '../../../config/features';
 import { GYM_EXERCISE_MAP } from '../data/defaultGymCatalog';
 import type {
   GymBodyMetricEntry,
+  GymClientPersistedState,
   GymExerciseUserLog,
   GymFemaleBodyProfile,
   GymGenderMode,
+  GymSplitDayConfig,
   GymWorkoutHistoryEntry,
+  GymWorkoutSetDraft,
 } from '../types/gym';
 import { computeEstimated1RM } from '../utils/gymCycleAndProgressionUtils';
+import type { GymImportPreviewResult } from '../utils/gymDataPortability';
+import GymDataBackupCard from './GymDataBackupCard';
+import GymMuscleHeatmapCard from './GymMuscleHeatmapCard';
+import GymProgressChartsSection from './GymProgressChartsSection';
 
 interface GymProgressHistoryModalProps {
   open: boolean;
@@ -32,9 +42,24 @@ interface GymProgressHistoryModalProps {
   userProfile: GymFemaleBodyProfile;
   exerciseLogs: Record<string, GymExerciseUserLog>;
   workoutHistory?: GymWorkoutHistoryEntry[];
+  workoutSetDrafts?: GymWorkoutSetDraft[];
+  splitDays?: GymSplitDayConfig[];
   bodyMetricsHistory?: GymBodyMetricEntry[];
   celebrationSession?: GymWorkoutHistoryEntry | null;
+  persistedState?: GymClientPersistedState;
   onRecordTodayBodyMetrics: () => void;
+  onUpdateWorkoutSession?: (
+    sessionId: string,
+    patch: {
+      dayTitle?: string;
+      dateKey?: string;
+      durationMinutes?: number;
+      totalVolumeKg?: number;
+      notes?: string;
+    }
+  ) => void;
+  onDeleteWorkoutSession?: (sessionId: string) => void;
+  onImportData?: (preview: GymImportPreviewResult) => void;
   onClose?: () => void;
 }
 
@@ -46,12 +71,71 @@ export default function GymProgressHistoryModal({
   userProfile,
   exerciseLogs,
   workoutHistory = [],
+  workoutSetDrafts = [],
+  splitDays = [],
   bodyMetricsHistory = [],
   celebrationSession = null,
+  persistedState,
   onRecordTodayBodyMetrics,
+  onUpdateWorkoutSession,
+  onDeleteWorkoutSession,
+  onImportData,
   onClose,
 }: GymProgressHistoryModalProps) {
   const [recordedJustNow, setRecordedJustNow] = useState<boolean>(false);
+  const [editingSession, setEditingSession] = useState<GymWorkoutHistoryEntry | null>(null);
+  const [editTitle, setEditTitle] = useState<string>('');
+  const [editDate, setEditDate] = useState<string>('');
+  const [editDuration, setEditDuration] = useState<number>(45);
+  const [editVolume, setEditVolume] = useState<number>(0);
+  const [editNotes, setEditNotes] = useState<string>('');
+  const [deletingSession, setDeletingSession] = useState<GymWorkoutHistoryEntry | null>(null);
+  const editDialogRef = useRef<HTMLDialogElement>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = editDialogRef.current;
+    if (!dialog) return;
+    if (editingSession) {
+      if (dialog.showModal) dialog.showModal();
+      else dialog.setAttribute('open', '');
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [editingSession]);
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (!dialog) return;
+    if (deletingSession) {
+      if (dialog.showModal) dialog.showModal();
+      else dialog.setAttribute('open', '');
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [deletingSession]);
+
+  const startEditSession = (session: GymWorkoutHistoryEntry) => {
+    setEditingSession(session);
+    setEditTitle(session.dayTitle);
+    setEditDate(session.dateKey);
+    setEditDuration(session.durationMinutes || 0);
+    setEditVolume(session.totalVolumeKg || 0);
+    setEditNotes(session.notes || '');
+  };
+
+  const handleSaveEditedSession = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSession || !onUpdateWorkoutSession) return;
+    onUpdateWorkoutSession(editingSession.id, {
+      dayTitle: editTitle.trim() || editingSession.dayTitle,
+      dateKey: /^\d{4}-\d{2}-\d{2}$/.test(editDate) ? editDate : editingSession.dateKey,
+      durationMinutes: Math.max(0, Math.min(360, Number(editDuration) || 0)),
+      totalVolumeKg: Math.max(0, Number(editVolume) || 0),
+      notes: editNotes.trim().slice(0, 300),
+    });
+    setEditingSession(null);
+  };
 
   const isMale = gender === 'male';
 
@@ -202,6 +286,25 @@ export default function GymProgressHistoryModal({
           </div>
         </div>
       </div>
+
+      {/* 2D Muscle Heatmap & Recovery Model (24-72h) */}
+      {IS_GYM_PRO_V3_ENABLED && (
+        <GymMuscleHeatmapCard
+          workoutHistory={workoutHistory}
+          workoutSetDrafts={workoutSetDrafts}
+          splitDays={splitDays}
+        />
+      )}
+
+      {/* Activity Heatmap & 1RM / Body Trend Line Charts */}
+      {IS_GYM_PRO_V3_ENABLED && (
+        <GymProgressChartsSection
+          gender={gender}
+          exerciseLogs={exerciseLogs}
+          workoutHistory={workoutHistory}
+          bodyMetricsHistory={bodyMetricsHistory}
+        />
+      )}
 
       {/* Personal Records & 1RM Section */}
       <div className="rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-3">
@@ -363,16 +466,47 @@ export default function GymProgressHistoryModal({
                       ? ' • Tập dở'
                       : ' • Ước tính ' + session.durationMinutes + ' phút, ' + session.caloriesBurned + ' kcal'}
                   </div>
+                  {session.notes && (
+                    <div className="text-[11px] text-slate-600 mt-0.5 italic">
+                      {session.notes}
+                    </div>
+                  )}
                 </div>
 
-                <div className="text-right shrink-0">
-                  <div className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums">
-                    {session.totalVolumeKg.toLocaleString('vi-VN')} kg
-                  </div>
-                  {session.prCount > 0 && (
-                    <div className="text-[11px] font-bold text-[#F05A28]">
-                      {session.prCount} kỷ lục PR
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="text-right">
+                    <div className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums">
+                      {session.totalVolumeKg.toLocaleString('vi-VN')} kg
                     </div>
+                    {session.prCount > 0 && (
+                      <div className="text-[11px] font-bold text-[#F05A28]">
+                        {session.prCount} kỷ lục PR
+                      </div>
+                    )}
+                  </div>
+
+                  {IS_GYM_PRO_V3_ENABLED && onUpdateWorkoutSession && (
+                    <button
+                      type="button"
+                      onClick={() => startEditSession(session)}
+                      aria-label={`Chỉnh sửa buổi tập ${session.dayTitle}`}
+                      title="Sửa thông tin buổi tập"
+                      className="w-8 h-8 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <Pencil size={13} />
+                    </button>
+                  )}
+
+                  {IS_GYM_PRO_V3_ENABLED && onDeleteWorkoutSession && (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingSession(session)}
+                      aria-label={`Xóa buổi tập ${session.dayTitle}`}
+                      title="Xóa buổi tập"
+                      className="w-8 h-8 rounded-xl bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   )}
                 </div>
               </div>
@@ -380,6 +514,163 @@ export default function GymProgressHistoryModal({
           </div>
         )}
       </div>
+
+      {/* Export / Import Backup Card */}
+      {IS_GYM_PRO_V3_ENABLED && persistedState && onImportData && (
+        <GymDataBackupCard
+          gender={gender}
+          state={persistedState}
+          onApplyImport={onImportData}
+        />
+      )}
+
+      {/* Native <dialog> Edit Saved Session */}
+      <dialog
+        ref={editDialogRef}
+        aria-labelledby="gym-edit-session-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setEditingSession(null);
+        }}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl backdrop:bg-slate-900/60"
+      >
+        {editingSession && (
+          <form onSubmit={handleSaveEditedSession} className="space-y-3">
+            <h1 id="gym-edit-session-title" className="text-base font-black text-slate-900">
+              Chỉnh sửa buổi tập đã lưu
+            </h1>
+            <div>
+              <label htmlFor="editSessionTitle" className="block text-xs font-semibold text-slate-600 mb-1">
+                Tên buổi tập
+              </label>
+              <input
+                id="editSessionTitle"
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                required
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-[#F05A28]"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label htmlFor="editSessionDate" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Ngày tập
+                </label>
+                <input
+                  id="editSessionDate"
+                  type="date"
+                  value={editDate}
+                  onChange={(e) => setEditDate(e.target.value)}
+                  className="w-full h-10 px-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-900"
+                />
+              </div>
+              <div>
+                <label htmlFor="editSessionDur" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Phút tập
+                </label>
+                <input
+                  id="editSessionDur"
+                  type="number"
+                  min={0}
+                  max={360}
+                  value={editDuration}
+                  onChange={(e) => setEditDuration(Number(e.target.value) || 0)}
+                  className="w-full h-10 px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-900"
+                />
+              </div>
+              <div>
+                <label htmlFor="editSessionVol" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Volume (kg)
+                </label>
+                <input
+                  id="editSessionVol"
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={editVolume}
+                  onChange={(e) => setEditVolume(Number(e.target.value) || 0)}
+                  className="w-full h-10 px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="editSessionNotes" className="block text-xs font-semibold text-slate-600 mb-1">
+                Ghi chú buổi tập
+              </label>
+              <textarea
+                id="editSessionNotes"
+                rows={2}
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                placeholder="VD: Tập sung, cảm nhận cơ mông rất rõ..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-[#F05A28]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingSession(null)}
+                className="min-h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                className="min-h-10 px-4 rounded-xl bg-[#1E293B] hover:bg-slate-800 text-xs font-bold text-white cursor-pointer"
+              >
+                Lưu thay đổi
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
+
+      {/* Native <dialog> Confirm Delete Session */}
+      <dialog
+        ref={deleteDialogRef}
+        aria-labelledby="gym-delete-session-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setDeletingSession(null);
+        }}
+        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl backdrop:bg-slate-900/60"
+      >
+        {deletingSession && (
+          <div className="space-y-3">
+            <h1 id="gym-delete-session-title" className="text-base font-black text-slate-900">
+              Xóa buổi tập khỏi lịch sử?
+            </h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Buổi <strong className="text-slate-900">{deletingSession.dayTitle}</strong> ngày{' '}
+              <strong className="text-slate-900">{deletingSession.dateKey}</strong> sẽ bị xóa và chuỗi Streak sẽ tự tính lại.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setDeletingSession(null)}
+                className="min-h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800 cursor-pointer"
+              >
+                Giữ lại
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteWorkoutSession?.(deletingSession.id);
+                  setDeletingSession(null);
+                }}
+                className="min-h-10 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white cursor-pointer"
+              >
+                Xóa buổi tập
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 

@@ -56,6 +56,7 @@ const CompressPage = lazyWithRetry(() => import('./pages/CompressPage'));
 const AiImagePage = lazyWithRetry(() => import('./pages/AiImagePage'));
 const VideoTranslatePage = lazyWithRetry(() => import('./pages/VideoTranslatePage'));
 const GymCoachPage = lazyWithRetry(() => import('./pages/GymCoachPage'));
+const AdminZiweiPage = lazyWithRetry(() => import('./pages/admin/AdminZiweiPage'));
 const ZiweiPage = lazyWithRetry(() => import('./pages/ZiweiPage'));
 const AdminChatPage = lazyWithRetry(() => import('./pages/admin/AdminChatPage'));
 
@@ -339,6 +340,7 @@ export default function App() {
                             <Route path="subscriptions" element={<SubscriptionsPage />} />
                             <Route path="users" element={<UsersPage />} />
                             <Route path="orders" element={<OrdersPage />} />
+                            {IS_ZIWEI_ENABLED && <Route path="tu-vi" element={<AdminZiweiPage />} />}
                             <Route path="orders/:id" element={<AdminOrderDetailPage />} />
                             <Route path="netflix-replacements" element={<NetflixReplacementTicketsPage />} />
                             <Route path="user-login-history/:userId" element={<UserLoginHistoryPage />} />

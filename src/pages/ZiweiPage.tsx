@@ -8,6 +8,7 @@ import {
   HeartHandshake,
   BookOpen,
   History,
+  AlertTriangle,
   CheckCircle2,
   Trash2,
   Layers,
@@ -168,7 +169,32 @@ export default function ZiweiPage() {
     setSearchParams(params, { replace: true });
   };
 
+  const shareRequestId = useRef(0);
+  const [shareStatus, setShareStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const shareWithAdmin = async (form: BirthFormState) => {
+    const requestId = ++shareRequestId.current;
+    try {
+      await ziweiApiService.shareSubmission(form);
+      if (shareRequestId.current === requestId) {
+        setShareStatus({
+          ok: true,
+          text: 'Đã chia sẻ lá số với quản trị viên trong 30 ngày.',
+        });
+      }
+    } catch {
+      if (shareRequestId.current === requestId) {
+        setShareStatus({
+          ok: false,
+          text: 'Không thể chia sẻ lá số. Bạn vẫn có thể xem lá số tại đây.',
+        });
+      }
+    }
+  };
+
   const handleApplyBirthForm = (nextForm: BirthFormState) => {
+    shareRequestId.current += 1;
+    setShareStatus(null);
     setFormState(nextForm);
     setCommittedForm(nextForm);
     setChatRequest(null);
@@ -182,6 +208,8 @@ export default function ZiweiPage() {
   };
 
   const handleBackToInputStep = () => {
+    shareRequestId.current += 1;
+    setShareStatus(null);
     setHasSubmittedChart(false);
     setChatRequest(null);
     setHasOpenedReading(false);
@@ -295,6 +323,23 @@ export default function ZiweiPage() {
       </section>
 
       <div className="ziwei-content">
+        {shareStatus && (
+          <div
+            role="status"
+            className={`p-3.5 rounded-2xl border text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-2xs ${
+              shareStatus.ok
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            {shareStatus.ok ? (
+              <CheckCircle2 size={17} aria-hidden="true" className="shrink-0 text-emerald-600" />
+            ) : (
+              <AlertTriangle size={17} aria-hidden="true" className="shrink-0 text-amber-600" />
+            )}
+            <span>{shareStatus.text}</span>
+          </div>
+        )}
         {saveFeedback && (
           <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-2xs">
             <CheckCircle2 size={17} className="text-emerald-600 shrink-0" />
@@ -312,6 +357,7 @@ export default function ZiweiPage() {
                   form={formState}
                   onChange={setFormState}
                   onSubmit={handleApplyBirthForm}
+                  onShare={shareWithAdmin}
                   title="Lập lá số"
                   submitLabel="Lập lá số"
                 />
@@ -443,6 +489,7 @@ export default function ZiweiPage() {
                     form={formState}
                     onChange={setFormState}
                     onSubmit={handleApplyBirthForm}
+                    onShare={shareWithAdmin}
                   />
                 )}
 

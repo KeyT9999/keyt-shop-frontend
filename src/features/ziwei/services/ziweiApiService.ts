@@ -1,3 +1,7 @@
+import type { BirthFormState } from '../engine/types';
+
+export type SharedChart = BirthFormState & { _id: string; sharedAt: string };
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
 
 export interface ZiweiChatMessage {
@@ -25,6 +29,24 @@ export interface SavedZiweiRecord {
 }
 
 export const ziweiApiService = {
+  async shareSubmission(form: BirthFormState) {
+    const res = await fetch(`${API_BASE_URL}/ziwei/submissions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...form, shareWithAdmin: true }),
+    });
+    if (res.status !== 201) throw new Error('Không thể chia sẻ lá số.');
+  },
+
+  async listSubmissions(token: string, page: number, signal: AbortSignal):
+    Promise<{ records: SharedChart[]; hasMore: boolean }> {
+    const res = await fetch(`${API_BASE_URL}/ziwei/submissions?page=${page}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store',
+    });
+    if (!res.ok) throw new Error('Không thể tải lá số.');
+    return res.json();
+  },
+
   async interpretChart(params: {
     chartSummary: string;
     topic?: string;

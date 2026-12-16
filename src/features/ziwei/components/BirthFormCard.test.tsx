@@ -149,3 +149,20 @@ describe('BirthFormCard with BirthDatePicker and BirthTimePicker', () => {
     expect(timeTrigger.textContent).toContain('Giờ Tý');
   });
 });
+
+it('shares only on explicit consent for this submission', () => {
+  const share = vi.fn();
+  const submit = vi.fn();
+  render(<BirthFormCard form={INITIAL_FORM} onChange={vi.fn()} onSubmit={submit}
+    onShare={share} submitLabel="Lập lá số" />);
+  const button = screen.getByRole('button', { name: 'Lập lá số' });
+  const checkbox = screen.getByRole('checkbox', { name: /quản trị viên/ });
+  fireEvent.click(button);
+  expect(submit).toHaveBeenCalled();
+  expect(share).not.toHaveBeenCalled();
+  fireEvent.click(checkbox);
+  fireEvent.click(button);
+  expect(share).toHaveBeenCalledWith(INITIAL_FORM);
+  expect((checkbox as HTMLInputElement).checked).toBe(false);
+  cleanup();
+});

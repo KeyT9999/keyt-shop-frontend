@@ -4,6 +4,7 @@ import { useAuthContext } from '../../context/useAuthContext';
 import { adminService } from '../../services/adminService';
 import type { AdminStats } from '../../types/admin';
 import {
+  Orbit,
   LayoutDashboard,
   Users,
   Package,
@@ -22,6 +23,7 @@ import {
   MessageSquare,
   Video
 } from 'lucide-react';
+import { IS_ZIWEI_ENABLED } from '../../config/features';
 import './AdminStyles.css';
 
 export default function AdminLayout() {
@@ -70,6 +72,7 @@ export default function AdminLayout() {
     if (path.startsWith('/admin/netflix-replacements')) return 'Đổi cookie Netflix';
     if (path.startsWith('/admin/users') || path.startsWith('/admin/user-login-history')) return 'Quản lý Users';
     if (path.startsWith('/admin/products')) return 'Quản lý Sản phẩm';
+    if (path.startsWith('/admin/tu-vi')) return 'Lá số tử vi';
     if (path.startsWith('/admin/orders')) return 'Quản lý Đơn hàng';
     if (path.startsWith('/admin/subscriptions')) return 'Quản lý Subscriptions';
     if (path.startsWith('/admin/chatgpt-accounts')) return 'ChatGPT Accounts';
@@ -143,6 +146,17 @@ export default function AdminLayout() {
             <ShoppingBag size={18} />
             <span>Đơn hàng</span>
           </button>
+
+          {IS_ZIWEI_ENABLED && (
+            <button
+              type="button"
+              className={`admin-nav-item cursor-pointer transition-colors duration-200 ${isNavActive('/admin/tu-vi') ? 'active' : ''}`}
+              onClick={() => handleNavClick('/admin/tu-vi')}
+            >
+              <Orbit size={18} aria-hidden="true" />
+              <span>Lá số tử vi</span>
+            </button>
+          )}
 
           <button
             className={`admin-nav-item ${isNavActive('/admin/products') ? 'active' : ''}`}

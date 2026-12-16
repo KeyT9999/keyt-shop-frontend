@@ -28,6 +28,7 @@ interface BirthFormCardProps {
   form: BirthFormState;
   onChange: (next: BirthFormState) => void;
   onSubmit: (form: BirthFormState) => void;
+  onShare?: (form: BirthFormState) => void;
   compact?: boolean;
   title?: string;
   submitLabel?: string;
@@ -38,11 +39,13 @@ export default function BirthFormCard({
   form,
   onChange,
   onSubmit,
+  onShare,
   compact = false,
   title = 'Thông Tin Lập Lá Số Tử Vi',
   submitLabel = 'An Sao Lập Lá Số Ngay',
   hideFamousPresets = false,
 }: BirthFormCardProps) {
+  const [share, setShare] = useState(false);
   const fieldPrefix = useId();
   const [justSubmitted, setJustSubmitted] = useState(false);
   const submitTimerRef = useRef<number | null>(null);
@@ -120,6 +123,10 @@ export default function BirthFormCard({
 
   const handleSubmitClick = () => {
     onSubmit(form);
+    if (share) {
+      setShare(false);
+      onShare?.(form);
+    }
     if (compact) {
       setJustSubmitted(true);
       if (submitTimerRef.current !== null) {
@@ -246,6 +253,7 @@ export default function BirthFormCard({
           <input
             id={nameInputId}
             type="text"
+            maxLength={80}
             value={form.name}
             onChange={(e) => updateField('name', e.target.value)}
             placeholder="Nhập họ tên (VD: Nguyễn Văn A)"
@@ -366,6 +374,14 @@ export default function BirthFormCard({
           />
         </div>
       </div>
+
+      {onShare && (
+        <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg p-2 text-sm text-slate-800 transition-colors duration-200 hover:bg-slate-100">
+          <input type="checkbox" className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[#1E293B]"
+            checked={share} onChange={event => setShare(event.target.checked)} />
+          Tôi đồng ý cho KeyT lưu thông tin đã nhập trong 30 ngày để quản trị viên xem lá số (tùy chọn).
+        </label>
+      )}
 
       {/* Thanh tóm tắt Lịch Âm Dương & Giờ Mặt Trời Thực */}
       <div className="mt-4 p-3 rounded-xl bg-purple-50/70 border border-purple-200/60 flex flex-wrap items-center justify-between gap-2.5 text-xs text-slate-700">

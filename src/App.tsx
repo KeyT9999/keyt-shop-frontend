@@ -41,8 +41,6 @@ const SubscriptionsPage = lazyWithRetry(() => import('./pages/admin/Subscription
 const UserLoginHistoryPage = lazyWithRetry(() => import('./pages/admin/UserLoginHistoryPage'));
 const OtpRequestsPage = lazyWithRetry(() => import('./pages/admin/OtpRequestsPage'));
 const UsersPage = lazyWithRetry(() => import('./pages/admin/UsersPage'));
-const OrdersPage = lazyWithRetry(() => import('./pages/admin/OrdersPage'));
-const AdminOrderDetailPage = lazyWithRetry(() => import('./pages/admin/AdminOrderDetailPage'));
 const NetflixReplacementTicketsPage = lazyWithRetry(() => import('./pages/admin/NetflixReplacementTicketsPage'));
 const AnnouncementPage = lazyWithRetry(() => import('./pages/admin/AnnouncementPage'));
 const OrderDetailPage = lazyWithRetry(() => import('./pages/OrderDetailPage'));
@@ -339,9 +337,7 @@ export default function App() {
                             <Route path="gemini" element={<GeminiAccountsPage />} />
                             <Route path="subscriptions" element={<SubscriptionsPage />} />
                             <Route path="users" element={<UsersPage />} />
-                            <Route path="orders" element={<OrdersPage />} />
                             {IS_ZIWEI_ENABLED && <Route path="tu-vi" element={<AdminZiweiPage />} />}
-                            <Route path="orders/:id" element={<AdminOrderDetailPage />} />
                             <Route path="netflix-replacements" element={<NetflixReplacementTicketsPage />} />
                             <Route path="user-login-history/:userId" element={<UserLoginHistoryPage />} />
                             <Route path="otp-requests" element={<OtpRequestsPage />} />

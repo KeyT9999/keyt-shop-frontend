@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
 import { useAuthContext } from '../../context/useAuthContext';
 import { adminService } from '../../services/adminService';
 import type { AdminNetflixReplacementTicket, AdminNetflixReplacementTicketsResponse } from '../../types/admin';
@@ -264,26 +264,6 @@ export default function NetflixReplacementTicketsPage() {
                   <div style={{ marginTop: '8px', color: '#64748B', fontSize: '0.9rem' }}>
                     Tạo lúc {formatDate(ticket.createdAt)} • Người gửi: {ticket.requester?.username || customer?.name || '--'} ({ticket.requester?.email || customer?.email || '--'})
                   </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <Link
-                    to={`/admin/orders/${ticket.order._id}`}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '9px 14px',
-                      borderRadius: '8px',
-                      textDecoration: 'none',
-                      border: '1px solid #CBD5E1',
-                      color: '#0F172A',
-                      fontWeight: 600
-                    }}
-                  >
-                    <ExternalLink size={16} />
-                    Xem đơn hàng
-                  </Link>
                 </div>
               </div>
 

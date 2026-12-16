@@ -7,7 +7,6 @@ import type { AdminStats } from '../../types/admin';
 import type { VisitStats } from '../../types/visit';
 import {
   Users,
-  Package,
   Bot,
   CreditCard,
   Key,
@@ -471,12 +470,6 @@ export default function AdminDashboard() {
           <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <button className="btn-admin btn-admin-primary" onClick={() => navigate('/admin/users')} style={{ width: '100%' }}>
               <Users size={16} /> Manage Users
-            </button>
-            <button className="btn-admin btn-admin-outline" onClick={() => navigate('/admin/products')} style={{ width: '100%' }}>
-              <Package size={16} /> Manage Products
-            </button>
-            <button className="btn-admin btn-admin-outline" onClick={() => navigate('/admin/affiliate')} style={{ width: '100%' }}>
-              <TrendingUp size={16} /> Affiliate & Rut tien
             </button>
           </div>
         </div>

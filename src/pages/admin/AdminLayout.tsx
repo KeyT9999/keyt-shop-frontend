@@ -7,8 +7,6 @@ import {
   Orbit,
   LayoutDashboard,
   Users,
-  Package,
-  ShoppingBag,
   Bot,
   CreditCard,
   Key,
@@ -17,7 +15,6 @@ import {
   Star,
   Bell,
   RefreshCw,
-  TrendingUp,
   ExternalLink,
   Image as ImageIcon,
   MessageSquare,
@@ -68,12 +65,9 @@ export default function AdminLayout() {
     const path = location.pathname;
     if (path.startsWith('/admin/dashboard')) return 'Bảng điều khiển';
     if (path.startsWith('/admin/banners')) return 'Banner quảng cáo';
-    if (path.startsWith('/admin/affiliate')) return 'Affiliate & Rút tiền';
     if (path.startsWith('/admin/netflix-replacements')) return 'Đổi cookie Netflix';
     if (path.startsWith('/admin/users') || path.startsWith('/admin/user-login-history')) return 'Quản lý Users';
-    if (path.startsWith('/admin/products')) return 'Quản lý Sản phẩm';
     if (path.startsWith('/admin/tu-vi')) return 'Lá số tử vi';
-    if (path.startsWith('/admin/orders')) return 'Quản lý Đơn hàng';
     if (path.startsWith('/admin/subscriptions')) return 'Quản lý Subscriptions';
     if (path.startsWith('/admin/chatgpt-accounts')) return 'ChatGPT Accounts';
     if (path.startsWith('/admin/gemini')) return 'Gemini Accounts';
@@ -137,16 +131,8 @@ export default function AdminLayout() {
             <span>Bảng điều khiển</span>
           </button>
 
-          {/* Group 2: KINH DOANH & BÁN HÀNG */}
-          <div className="admin-nav-group-title">Kinh doanh & Bán hàng</div>
-          <button
-            className={`admin-nav-item ${isNavActive('/admin/orders') ? 'active' : ''}`}
-            onClick={() => handleNavClick('/admin/orders')}
-          >
-            <ShoppingBag size={18} />
-            <span>Đơn hàng</span>
-          </button>
-
+          {/* Group 2: DỊCH VỤ & VẬN HÀNH */}
+          <div className="admin-nav-group-title">Dịch vụ & Vận hành</div>
           {IS_ZIWEI_ENABLED && (
             <button
               type="button"
@@ -158,13 +144,6 @@ export default function AdminLayout() {
             </button>
           )}
 
-          <button
-            className={`admin-nav-item ${isNavActive('/admin/products') ? 'active' : ''}`}
-            onClick={() => handleNavClick('/admin/products')}
-          >
-            <Package size={18} />
-            <span>Sản phẩm</span>
-          </button>
 
           <button
             className={`admin-nav-item ${isNavActive('/admin/subscriptions') ? 'active' : ''}`}
@@ -177,13 +156,6 @@ export default function AdminLayout() {
             )}
           </button>
 
-          <button
-            className={`admin-nav-item ${isNavActive('/admin/affiliate') ? 'active' : ''}`}
-            onClick={() => handleNavClick('/admin/affiliate')}
-          >
-            <TrendingUp size={18} />
-            <span>Affiliate & Rút tiền</span>
-          </button>
 
           <button
             className={`admin-nav-item ${isNavActive('/admin/netflix-replacements') ? 'active' : ''}`}

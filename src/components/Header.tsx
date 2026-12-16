@@ -1018,7 +1018,7 @@ export default function Header() {
                       </Link>
 
                       <Link
-                        to={user.admin ? '/admin/orders' : '/orders'}
+                        to="/orders"
                         className="user-popover-link cursor-pointer"
                         onClick={() => setUserMenuOpen(false)}
                       >

@@ -13,3 +13,7 @@ export const IS_GYM_PRO_V3_ENABLED =
 export const IS_ZIWEI_ENABLED =
   import.meta.env.VITE_ENABLE_ZIWEI !== 'false';
 
+export const IS_SKILLS_HUB_ENABLED =
+  import.meta.env.VITE_ENABLE_SKILLS_HUB !== 'false';
+
+

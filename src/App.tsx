@@ -18,6 +18,7 @@ import DraggableRobotWidget from './components/robot/DraggableRobotWidget';
 import {
     IS_GYM_COACH_ENABLED,
     IS_ROBOT_3D_ENABLED,
+    IS_SKILLS_HUB_ENABLED,
     IS_ZIWEI_ENABLED,
 } from './config/features';
 import { announcementService } from './services/announcementService';
@@ -70,6 +71,11 @@ const GrammarDetailPage = lazyWithRetry(() => import('./pages/courses/GrammarDet
 const ExamListPage = lazyWithRetry(() => import('./pages/courses/ExamListPage'));
 const SpeakingPage = lazyWithRetry(() => import('./pages/courses/SpeakingPage'));
 const KanaQuizPage = lazyWithRetry(() => import('./pages/courses/KanaQuizPage'));
+
+// Skill Hub Pages (/skill & /skill/video)
+const SkillHubPage = lazyWithRetry(() => import('./pages/skills/SkillHubPage'));
+const VideoSkillsPage = lazyWithRetry(() => import('./pages/skills/VideoSkillsPage'));
+const SkillCategoryPage = lazyWithRetry(() => import('./pages/skills/SkillCategoryPage'));
 
 export default function App() {
     const { user, token } = useAuthContext();
@@ -233,6 +239,20 @@ export default function App() {
             };
         }
 
+        if (path === '/skill' || path.startsWith('/skill/')) {
+            const isVideoSkill = path === '/skill/video' || path.startsWith('/skill/video/');
+            return {
+                ...base,
+                title: isVideoSkill
+                    ? 'Kho Skill Dựng Video AI (/skill/video) – Reels, YouTube, Promo & Phụ Đề | KeyT Hub'
+                    : 'Kho AI Skills Đa Lĩnh Vực (/skill) – Video, Thiết Kế, Coding & Automation | KeyT Hub',
+                description: isVideoSkill
+                    ? 'Bộ AI Skills dựng video chuyên sâu tại KeyT Hub: clip dọc 9:16, vlog YouTube 16:9, promo sản phẩm, phụ đề và motion graphics.'
+                    : 'Trung tâm tổng hợp AI Agent Skills theo nhiều lĩnh vực tại KeyT Hub. Khám phá mảng Video (/skill/video) và các mảng chuyên sâu khác.',
+                canonicalPath: path,
+            };
+        }
+
         return base;
     }, [location.pathname]);
 
@@ -302,6 +322,12 @@ export default function App() {
                         {IS_GYM_COACH_ENABLED && <Route path="/gym/nam" element={<GymCoachPage genderRoute="male" />} />}
                         {IS_GYM_COACH_ENABLED && <Route path="/gym/nu" element={<GymCoachPage genderRoute="female" />} />}
                         {IS_ZIWEI_ENABLED && <Route path="/tu-vi" element={<ZiweiPage />} />}
+                        {IS_SKILLS_HUB_ENABLED && <Route path="/skill" element={<SkillHubPage />} />}
+                        {IS_SKILLS_HUB_ENABLED && <Route path="/skill/video" element={<VideoSkillsPage />} />}
+                        {IS_SKILLS_HUB_ENABLED && <Route path="/skill/video/:skillSlug" element={<VideoSkillsPage />} />}
+                        {IS_SKILLS_HUB_ENABLED && <Route path="/skill/:categorySlug" element={<SkillCategoryPage />} />}
+                        {IS_SKILLS_HUB_ENABLED && <Route path="/skills" element={<Navigate to="/skill" replace />} />}
+                        {IS_SKILLS_HUB_ENABLED && <Route path="/skills/video" element={<Navigate to="/skill/video" replace />} />}
 
                         {/* Multi-Language Course Routes */}
                         <Route path="/courses" element={<CoursesHubPage />} />

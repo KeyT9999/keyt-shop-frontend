@@ -35,6 +35,24 @@ export default function StructuredData() {
             });
         }
 
+        if (location.pathname === '/skill' || location.pathname.startsWith('/skill/')) {
+            baseBreadcrumb.push({
+                '@type': 'ListItem',
+                position: 2,
+                name: 'Kho AI Skills Đa Lĩnh Vực',
+                item: `${SITE_URL}/skill`,
+            });
+
+            if (location.pathname === '/skill/video' || location.pathname.startsWith('/skill/video/')) {
+                baseBreadcrumb.push({
+                    '@type': 'ListItem',
+                    position: 3,
+                    name: 'Skill Dựng Video AI',
+                    item: `${SITE_URL}/skill/video`,
+                });
+            }
+        }
+
         if (location.pathname === '/photo-frame') {
             baseBreadcrumb.push({
                 '@type': 'ListItem',
@@ -44,56 +62,12 @@ export default function StructuredData() {
             });
         }
 
-        if (location.pathname === '/products') {
-            baseBreadcrumb.push({
-                '@type': 'ListItem',
-                position: 2,
-                name: 'Công cụ hỗ trợ học tập',
-                item: `${SITE_URL}/products`,
-            });
-        }
-
-        if (location.pathname.startsWith('/products/')) {
-            baseBreadcrumb.push(
-                {
-                    '@type': 'ListItem',
-                    position: 2,
-                    name: 'Công cụ hỗ trợ học tập',
-                    item: `${SITE_URL}/products`,
-                },
-                {
-                    '@type': 'ListItem',
-                    position: 3,
-                    name: 'Chi tiết dịch vụ',
-                    item: `${SITE_URL}${location.pathname}`,
-                }
-            );
-        }
-
         if (location.pathname === '/compress') {
             baseBreadcrumb.push({
                 '@type': 'ListItem',
                 position: 2,
                 name: 'Nén Ảnh Online',
                 item: `${SITE_URL}/compress`,
-            });
-        }
-
-        if (location.pathname === '/purchase-guide') {
-            baseBreadcrumb.push({
-                '@type': 'ListItem',
-                position: 2,
-                name: 'Hướng dẫn mua hàng',
-                item: `${SITE_URL}/purchase-guide`,
-            });
-        }
-
-        if (location.pathname === '/faq') {
-            baseBreadcrumb.push({
-                '@type': 'ListItem',
-                position: 2,
-                name: 'Câu hỏi thường gặp',
-                item: `${SITE_URL}/faq`,
             });
         }
 

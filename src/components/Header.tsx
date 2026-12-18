@@ -27,10 +27,15 @@ import {
   Video,
   Dumbbell,
   Compass,
+  Film,
+  Palette,
+  Code2,
+  LayoutGrid,
   type LucideIcon
 } from 'lucide-react';
 import {
   IS_GYM_COACH_ENABLED,
+  IS_SKILLS_HUB_ENABLED,
   IS_ZIWEI_ENABLED,
 } from '../config/features';
 import { useAuthContext } from '../context/useAuthContext';
@@ -170,6 +175,45 @@ export default function Header() {
       iconBg: 'bg-orange-50 text-[#F05A28]',
       iconColor: '#F05A28',
       badge: 'HOT'
+    }
+  ];
+
+  const skillTools: SubMenuItem[] = [
+    {
+      title: 'Tất cả mảng Skill',
+      desc: 'Trung tâm AI Agent Skills đa lĩnh vực tại /skill',
+      href: '/skill',
+      icon: LayoutGrid,
+      iconBg: 'bg-slate-100 text-slate-800',
+      iconColor: '#1E293B',
+      badge: 'HUB'
+    },
+    {
+      title: 'Skill Dựng Video AI',
+      desc: 'Diorama 2.5D Story v2.0 • Kèm video output & tải .zip',
+      href: '/skill/video',
+      icon: Film,
+      iconBg: 'bg-orange-50 text-[#F05A28]',
+      iconColor: '#F05A28',
+      badge: 'LIVE'
+    },
+    {
+      title: 'Thiết Kế & Hình Ảnh AI',
+      desc: 'UI/UX, Thumbnail, Brand Kit (đang chuẩn bị)',
+      href: '/skill/design',
+      icon: Palette,
+      iconBg: 'bg-purple-50 text-purple-600',
+      iconColor: '#7C3AED',
+      badge: 'SẮP CÓ'
+    },
+    {
+      title: 'Lập Trình & Automation',
+      desc: 'Clean code, Audit & Workflow AI (đang chuẩn bị)',
+      href: '/skill/coding',
+      icon: Code2,
+      iconBg: 'bg-blue-50 text-blue-600',
+      iconColor: '#2563EB',
+      badge: 'SẮP CÓ'
     }
   ];
 
@@ -362,6 +406,8 @@ export default function Header() {
       t.href !== '/gym' &&
       t.href !== '/tu-vi'
   );
+  const isSkillActive =
+    location.pathname === '/skill' || location.pathname.startsWith('/skill/');
   const isPhotoActive = photoTools.some((t) => location.pathname === t.href);
   const isOtpActive =
     location.pathname === '/get-otp' ||
@@ -520,6 +566,67 @@ export default function Header() {
                   </div>
                 )}
               </li>
+
+              {/* 3b. Skill Dropdown */}
+              {IS_SKILLS_HUB_ENABLED && (
+                <li
+                  className="header-nav-item dropdown-trigger"
+                  onMouseEnter={() => handleMouseEnter('skill')}
+                  onMouseLeave={handleMouseLeave}
+                >
+                  <button
+                    type="button"
+                    className={`header-nav-link dropdown-btn cursor-pointer ${isSkillActive ? 'active' : ''} ${activeDropdown === 'skill' ? 'is-open' : ''}`}
+                    aria-expanded={activeDropdown === 'skill'}
+                    aria-controls="skill-hub-menu"
+                    onClick={() => setActiveDropdown(activeDropdown === 'skill' ? null : 'skill')}
+                  >
+                    <Sparkles size={13} className="nav-icon-highlight nav-icon-animate" />
+                    <span>Skill</span>
+                    <ChevronDown
+                      size={13}
+                      className={`dropdown-chevron ${activeDropdown === 'skill' ? 'open' : ''}`}
+                    />
+                  </button>
+
+                  {activeDropdown === 'skill' && (
+                    <div className="modern-dropdown-menu" id="skill-hub-menu">
+                      <div className="dropdown-menu-header">
+                        <span className="dropdown-menu-tag">KeyT Skill Hub</span>
+                        <span className="dropdown-menu-subtitle">Kho AI Agent Skills đa lĩnh vực kèm video demo &amp; file .zip</span>
+                      </div>
+                      <div className="dropdown-items-grid">
+                        {skillTools.map((item) => {
+                          const Icon = item.icon;
+                          const isItemActive =
+                            item.href === '/skill'
+                              ? location.pathname === '/skill'
+                              : location.pathname === item.href || location.pathname.startsWith(`${item.href}/`);
+                          return (
+                            <Link
+                              key={item.href}
+                              to={item.href}
+                              className={`dropdown-card-item cursor-pointer ${isItemActive ? 'item-active' : ''}`}
+                              onClick={() => setActiveDropdown(null)}
+                            >
+                              <div className="dropdown-item-icon" style={{ color: item.iconColor }}>
+                                <Icon size={18} />
+                              </div>
+                              <div className="dropdown-item-content">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="dropdown-item-title">{item.title}</span>
+                                  {item.badge && <span className="dropdown-item-badge">{item.badge}</span>}
+                                </div>
+                                <span className="dropdown-item-desc">{item.desc}</span>
+                              </div>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </li>
+              )}
 
               {/* 4. Direct Gym 3D Coach Top-Level Link (Left of Center Pill for 4-1-4 Symmetry) */}
               {IS_GYM_COACH_ENABLED && (
@@ -1119,6 +1226,41 @@ export default function Header() {
               <Dumbbell size={16} />
               <span>Gym 3D Coach (Lịch 5 Ngày)</span>
             </Link>
+          )}
+
+          {/* Group: Skill Hub */}
+          {IS_SKILLS_HUB_ENABLED && (
+            <>
+              <div className="mobile-group-title flex items-center justify-between">
+                <span>AI Skills</span>
+                <Link
+                  to="/skill"
+                  className="text-[11px] font-bold text-[#F05A28] lowercase cursor-pointer"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                >
+                  tất cả mảng →
+                </Link>
+              </div>
+              {skillTools.map((tool) => {
+                const Icon = tool.icon;
+                const isItemActive =
+                  tool.href === '/skill'
+                    ? location.pathname === '/skill'
+                    : location.pathname === tool.href || location.pathname.startsWith(`${tool.href}/`);
+                return (
+                  <Link
+                    key={tool.href}
+                    to={tool.href}
+                    className={`mobile-sub-link ${isItemActive ? 'active' : ''}`}
+                    onClick={() => setIsMobileMenuOpen(false)}
+                  >
+                    <Icon size={16} style={{ color: tool.iconColor }} />
+                    <span>{tool.title}</span>
+                    {tool.badge && <span className="mobile-badge">{tool.badge}</span>}
+                  </Link>
+                );
+              })}
+            </>
           )}
 
           {/* Group: Công cụ AI */}

@@ -1,0 +1,80 @@
+/* ==========================================================================
+   KeyT Skill Hub - Specialized Modern Web Platform Styles
+   - Native <dialog> top-layer layout & backdrop
+   - Horizontal single-row scroller for domain & filter bars
+   - Reduced-motion safe transitions
+   ========================================================================== */
+
+.skill-scroller {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.skill-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.skill-scroller > * {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+/* Active tab non-color underline indicator (WCAG 1.4.1 / Forced Colors safe) */
+.skill-tab-trigger {
+  position: relative;
+}
+
+.skill-tab-trigger[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0.75rem 0;
+  border-block-end: 3px solid #F05A28;
+  border-radius: 999px;
+}
+
+/* Native <dialog> modal - scoped to [open] so closed state is never overridden */
+.skill-detail-dialog {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: min(56rem, calc(100vw - 1.5rem));
+  width: 100%;
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: visible;
+  color: #0F172A;
+}
+
+.skill-detail-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.skill-detail-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* Copy confirmation status bubble - uses opacity so live region stays in a11y tree */
+.skill-copy-tip {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.skill-copy-tip[data-visible='true'] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skill-copy-tip,
+  .skill-card-surface {
+    transition: none !important;
+    animation: none !important;
+  }
+}

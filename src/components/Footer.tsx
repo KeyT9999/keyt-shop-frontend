@@ -5,13 +5,14 @@ import {
   Frame,
   ShieldCheck,
   Sparkles,
-  ArrowUpRight,
   BookOpen,
   Languages,
   Wand2,
   Zap,
-  Youtube
+  Youtube,
+  Film
 } from 'lucide-react';
+import { IS_SKILLS_HUB_ENABLED } from '../config/features';
 import logo from '../assets/logo.png';
 
 export default function Footer() {
@@ -137,6 +138,17 @@ export default function Footer() {
               <span>Cổng OTP &amp; Studio Sáng Tạo</span>
             </h3>
             <ul className="space-y-2.5 text-xs sm:text-sm">
+              {IS_SKILLS_HUB_ENABLED && (
+                <li>
+                  <Link
+                    to="/skill/video"
+                    className="text-slate-400 hover:text-orange-300 transition-colors inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Film size={13} className="text-[#F05A28] shrink-0" />
+                    <span>Kho Skill Dựng Video AI (/skill/video)</span>
+                  </Link>
+                </li>
+              )}
               <li>
                 <Link
                   to="/get-otp"
@@ -203,35 +215,10 @@ export default function Footer() {
             <ul className="space-y-2.5 text-xs sm:text-sm">
               <li>
                 <Link
-                  to="/products"
-                  className="text-slate-400 hover:text-white transition-colors inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <span>Kho Dịch Vụ Số</span>
-                  <ArrowUpRight size={12} />
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/purchase-guide"
-                  className="text-slate-400 hover:text-white transition-colors cursor-pointer"
-                >
-                  Hướng dẫn sử dụng
-                </Link>
-              </li>
-              <li>
-                <Link
                   to="/warranty-refund"
                   className="text-slate-400 hover:text-white transition-colors cursor-pointer"
                 >
                   Bảo hành &amp; Hoàn tiền
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/faq"
-                  className="text-slate-400 hover:text-white transition-colors cursor-pointer"
-                >
-                  Câu hỏi thường gặp (FAQ)
                 </Link>
               </li>
               <li>
@@ -260,6 +247,11 @@ export default function Footer() {
             © {new Date().getFullYear()} <strong className="text-slate-300 font-bold">KeyT Hub (taphoakeyt.com)</strong>. All rights reserved.
           </p>
           <div className="flex flex-wrap items-center gap-5">
+            {IS_SKILLS_HUB_ENABLED && (
+              <Link to="/skill" className="hover:text-slate-300 transition-colors cursor-pointer">
+                AI Skills
+              </Link>
+            )}
             <Link to="/courses" className="hover:text-slate-300 transition-colors cursor-pointer">
               Cổng Ngoại Ngữ
             </Link>
